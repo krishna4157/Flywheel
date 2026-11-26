@@ -2,8 +2,10 @@ package io.benwiegand.projection.geargrinder;
 
 import static androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE;
 
+import android.annotation.SuppressLint;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.graphics.Color;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.Handler;
@@ -12,12 +14,18 @@ import android.os.Looper;
 import android.util.Log;
 import android.view.KeyEvent;
 import android.view.View;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
+import androidx.webkit.WebViewAssetLoader;
 
 import io.benwiegand.projection.geargrinder.callback.AppLauncherListener;
 import io.benwiegand.projection.geargrinder.callback.IPCConnectionListener;
@@ -41,6 +49,7 @@ import io.benwiegand.projection.libprivd.IPrivd;
 
 public class ProjectionActivity extends AppCompatActivity implements MakeshiftBindCallback, IPCConnectionListener, GeargrinderServiceConnector.ConnectionListener, AppDock.Listener, AppLauncherListener, ProjectionTaskManager.Listener {
     private static final String TAG = ProjectionActivity.class.getSimpleName();
+    private static final String HOMESCREEN_URL = "https://appassets.androidplatform.net/assets/homescreen/index.html";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
 
@@ -56,6 +65,7 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
     private MediaControlsWidget mediaControlsWidget;
     private NotificationDisplay notificationDisplay;
     private PhoneCallDisplay phoneCallDisplay;
+    private WebView homeScreenWebView;
 
     private ProjectionModal keyguardModal;
 
@@ -74,6 +84,8 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
         windowInsetsController.hide(WindowInsetsCompat.Type.systemBars());
 
         findViewById(R.id.soft_back_button).setOnClickListener(v -> getOnBackPressedDispatcher().onBackPressed());
+
+        setupHomeScreenWebView();
 
         settingsManager = new SettingsManager(this);
 
@@ -122,10 +134,65 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
         });
     }
 
+    @SuppressLint("SetJavaScriptEnabled")
+    private void setupHomeScreenWebView() {
+        homeScreenWebView = findViewById(R.id.homescreen_webview);
+        if (homeScreenWebView == null) return;
+
+        homeScreenWebView.setBackgroundColor(Color.parseColor("#0b0d10"));
+        homeScreenWebView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+
+        WebSettings settings = homeScreenWebView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+
+        WebViewAssetLoader assetLoader = new WebViewAssetLoader.Builder()
+                .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
+                .build();
+
+        homeScreenWebView.setWebViewClient(new WebViewClient() {
+            @Nullable
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                return assetLoader.shouldInterceptRequest(request.getUrl());
+            }
+        });
+
+        homeScreenWebView.loadUrl(HOMESCREEN_URL);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (homeScreenWebView != null) {
+            homeScreenWebView.onResume();
+            homeScreenWebView.resumeTimers();
+            homeScreenWebView.evaluateJavascript("window.vehicleScene?.resume?.()", null);
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        if (homeScreenWebView != null) {
+            homeScreenWebView.evaluateJavascript("window.vehicleScene?.pause?.()", null);
+            homeScreenWebView.onPause();
+            homeScreenWebView.pauseTimers();
+        }
+        super.onPause();
+    }
+
     @Override
     protected void onDestroy() {
         super.onDestroy();
         Log.d(TAG, "onDestroy");
+
+        if (homeScreenWebView != null) {
+            homeScreenWebView.destroy();
+            homeScreenWebView = null;
+        }
 
         taskManager.unregisterListener(this);
         taskManager.destroy();

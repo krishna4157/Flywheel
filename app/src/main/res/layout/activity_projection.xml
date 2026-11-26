@@ -18,36 +18,12 @@
             android:layout_weight="1"
             >
 
-            <LinearLayout
+            <WebView
+                android:id="@+id/homescreen_webview"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:layout_gravity="center"
-                android:layout_margin="12dp"
-                >
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:autoSizeTextType="uniform"
-                    android:text="@string/app_name"
-                    android:gravity="center"
-                    android:autoSizeMaxTextSize="48sp"
-                    android:lines="1"
-                    style="?attr/textAppearanceHeadline1"
-                    />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="0"
-                    android:text="@string/experimental_app_warning"
-                    android:gravity="center"
-                    style="?attr/textAppearanceBody1"
-                    />
-
-            </LinearLayout>
+                android:layout_height="match_parent"
+                android:background="#0b0d10"
+                />
 
             <FrameLayout
                 android:id="@+id/content_frame"
@@ -207,7 +183,7 @@
             >
 
             <include
-                layout="@layout/layout_incoming_call_popup"
+                layout="@layout/incoming_call_popup"
                 />
 
         </FrameLayout>

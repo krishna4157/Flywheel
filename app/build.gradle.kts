@@ -47,6 +47,7 @@ dependencies {
     implementation(libs.preference)
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
+    implementation(libs.webkit)
     testImplementation(libs.junit)
     androidTestImplementation(libs.ext.junit)
     androidTestImplementation(libs.espresso.core)

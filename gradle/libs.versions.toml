@@ -9,6 +9,7 @@ bouncycastle = "1.46"
 localbroadcastmanager = "1.1.0"
 preference = "1.2.1"
 shizuku = "13.1.5"
+webkit = "1.12.1"
 
 [libraries]
 junit = { group = "junit", name = "junit", version.ref = "junit" }
@@ -21,8 +22,8 @@ localbroadcastmanager = { group = "androidx.localbroadcastmanager", name = "loca
 preference = { group = "androidx.preference", name = "preference", version.ref = "preference" }
 shizuku-api = { group = "dev.rikka.shizuku", name = "api", version.ref = "shizuku" }
 shizuku-provider = { group = "dev.rikka.shizuku", name = "provider", version.ref = "shizuku" }
+webkit = { group = "androidx.webkit", name = "webkit", version.ref = "webkit" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 android-library = { id = "com.android.library" }
-
