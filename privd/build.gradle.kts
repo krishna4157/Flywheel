@@ -25,18 +25,29 @@ abstract class CreatePrivdJarTask @Inject constructor(
     @TaskAction
     fun create() {
         val classFiles = classDirs
-            .flatMap { Files.walk(it.toPath()).toList() }
+            .flatMap { Files.walk(it.toPath()).use { stream -> stream.toList() } }
             .filter(Files::isRegularFile)
-            .toTypedArray();
+            .map { it.toAbsolutePath().toString() }
+
+        val isWindows = System.getProperty("os.name").lowercase().contains("win")
+        val cmd = buildList {
+            if (isWindows) {
+                add("cmd")
+                add("/c")
+            }
+            add(d8Executable.get().asFile.absolutePath)
+            add("--release")
+            add("--output")
+            add(outputJar.get().asFile.absolutePath)
+            add("--classpath")
+            add(androidJar.get().asFile.absolutePath)
+            addAll(classFiles)
+        }
+
+        outputJar.get().asFile.parentFile.mkdirs()
 
         execOperations.exec {
-            commandLine(
-                d8Executable.get().asFile.absolutePath,
-                "--release",
-                "--output", outputJar.get().asFile.absolutePath,
-                "--classpath", androidJar.get().asFile.absolutePath,
-                *classFiles
-            )
+            commandLine(cmd)
         }
     }
 }
@@ -56,7 +67,7 @@ android {
 
 androidComponents {
     onVariants { variant ->
-        val buildType = variant.name;
+        val buildType = variant.name
         val buildTypeUpper = buildType.replaceFirstChar { it.uppercase() }
 
         tasks.register<CreatePrivdJarTask>("create${buildTypeUpper}PrivdJar") {
@@ -64,18 +75,20 @@ androidComponents {
             dependsOn(":libprivd:compile${buildTypeUpper}JavaWithJavac")
             dependsOn("compile${buildTypeUpper}JavaWithJavac")
 
-            var intermediatesClassesRelative = "intermediates/javac/${buildType}/compile${buildTypeUpper}JavaWithJavac/classes";
+            val intermediatesClassesRelative = "intermediates/javac/${buildType}/compile${buildTypeUpper}JavaWithJavac/classes"
 
             classDirs.from(
                 layout.buildDirectory.dir(intermediatesClassesRelative),
-                project(":libprivd").layout.buildDirectory.dir(intermediatesClassesRelative))
+                project(":libprivd").layout.buildDirectory.dir(intermediatesClassesRelative)
+            )
 
-            d8Executable.set(file("${android.sdkDirectory.path}/build-tools/${android.buildToolsVersion}/d8"))
+            val isWindows = System.getProperty("os.name").lowercase().contains("win")
+            val d8Name = if (isWindows) "d8.bat" else "d8"
+            d8Executable.set(file("${android.sdkDirectory.path}/build-tools/${android.buildToolsVersion}/$d8Name"))
 
             androidJar.set(file("${android.sdkDirectory.path}/platforms/android-${android.defaultConfig.targetSdk}/android.jar"))
 
             outputJar.set(rootProject.layout.projectDirectory.file("app/src/main/assets/privd.jar"))
-
         }
     }
 }

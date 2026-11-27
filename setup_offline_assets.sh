@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Usage: ./setup_offline_assets.sh /path/to/car-vf7.glb [optional: /path/to/existing/node_modules/three]
+# Usage: ./setup_offline_assets.sh /path/to/car-vf7_1.glb [optional: /path/to/existing/node_modules/three]
 GLB_PATH="${1:-}"
 THREE_SRC="${2:-}"
 DEST="app/src/main/assets/homescreen"
 
 if [ -z "$GLB_PATH" ] || [ ! -f "$GLB_PATH" ]; then
-  echo "Usage: ./setup_offline_assets.sh /path/to/car-vf7.glb [/path/to/node_modules/three]"
+  echo "Usage: ./setup_offline_assets.sh /path/to/car-vf7_1.glb [/path/to/node_modules/three]"
   exit 1
 fi
 
 mkdir -p "$DEST/models" "$DEST/vendor/three/build" "$DEST/vendor/three/examples/jsm"
-cp "$GLB_PATH" "$DEST/models/car-vf7.glb"
+cp "$GLB_PATH" "$DEST/models/car-vf7_1.glb"
 
 TMP_DIR=""
 if [ -z "$THREE_SRC" ]; then
@@ -35,4 +35,4 @@ if [ -n "$TMP_DIR" ]; then
   rm -rf "$TMP_DIR"
 fi
 
-echo "Done! Offline Three.js and car-vf7.glb are ready in $DEST."
+echo "Done! Offline Three.js and car-vf7_1.glb are ready in $DEST."

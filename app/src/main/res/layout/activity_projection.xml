@@ -183,7 +183,7 @@
             >
 
             <include
-                layout="@layout/incoming_call_popup"
+                layout="@layout/layout_incoming_call_popup"
                 />
 
         </FrameLayout>

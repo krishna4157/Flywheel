@@ -6,7 +6,7 @@ $ErrorActionPreference = "Stop"
 $Dest = "app/src/main/assets/homescreen"
 
 New-Item -ItemType Directory -Force -Path "$Dest/models", "$Dest/vendor/three/build", "$Dest/vendor/three/examples/jsm" | Out-Null
-Copy-Item -Force $GlbPath "$Dest/models/car-vf7.glb"
+Copy-Item -Force $GlbPath "$Dest/models/car-vf7_1.glb"
 
 $TmpDir = ""
 if (-not $ThreeSrc) {
@@ -27,4 +27,4 @@ Copy-Item -Recurse -Force "$ThreeSrc/examples/jsm/loaders" "$Dest/vendor/three/e
 Copy-Item -Recurse -Force "$ThreeSrc/examples/jsm/utils" "$Dest/vendor/three/examples/jsm/"
 
 if ($TmpDir) { Remove-Item -Recurse -Force $TmpDir }
-Write-Host "Done! Offline Three.js and car-vf7.glb are ready in $Dest."
+Write-Host "Done! Offline Three.js and car-vf7_1.glb are ready in $Dest."

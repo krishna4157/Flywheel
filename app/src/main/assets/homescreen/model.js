@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
@@ -7,7 +9,7 @@ const WHEEL_IDS = new Set([19, 20, 21, 22]);
 const ALL_WHEEL_IDS = new Set([6, 18, 19, 20, 21, 22, 26]);
 const PAINTS = {
   silver: 0xaeb5bd, white: 0xe7e7e3, black: 0x14161a,
-  blue: 0x1f385c, red: 0x8a1822, green: 0x425449,
+  blue: 0x1f385c, red: 0xB22222, green: 0x425449,
 };
 
 // Volumetric Light Ray Shaders with deep Gaussian-style silhouette & end dissolve
@@ -61,15 +63,130 @@ const rayFragmentShader = `
   }
 `;
 
+
+// Softer, wider volumetric beam used for the diagonal studio spotlight
+const studioBeamFragmentShader = `
+  uniform vec3 uColor;
+  uniform float uOpacity;
+  varying vec3 vNormal;
+  varying vec3 vViewDir;
+  varying float vProgress;
+  varying vec3 vWorldPos;
+
+  void main() {
+    float d = abs(dot(normalize(vNormal), normalize(vViewDir)));
+    float edge = pow(smoothstep(0.0, 0.85, d), 1.5);
+    float along = smoothstep(0.0, 0.06, vProgress) * pow(1.0 - smoothstep(0.55, 1.0, vProgress), 1.4);
+    float floorFade = smoothstep(-0.02, 0.5, vWorldPos.y);
+    float a = edge * along * floorFade * uOpacity;
+    gl_FragColor = vec4(mix(vec3(1.0), uColor, 0.35), a);
+  }
+`;
+
+// Satin Showroom Studio Floor Shader: soft radial studio glow + subtle paint/light bounce + reflection veil
+const floorVertexShader = `
+  varying vec3 vWorldPos;
+  void main() {
+    vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+    vWorldPos = worldPosition.xyz;
+    gl_Position = projectionMatrix * viewMatrix * worldPosition;
+  }
+`;
+
+// Procedural asphalt/concrete grain shared by the road shaders (anti-aliased with screen derivatives)
+const roadNoiseGLSL = `
+  float rHash(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+  }
+  float rNoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(rHash(i), rHash(i + vec2(1.0, 0.0)), f.x),
+               mix(rHash(i + vec2(0.0, 1.0)), rHash(i + vec2(1.0, 1.0)), f.x), f.y);
+  }
+  // returns x = surface variation (0..1), y = unused
+  // Uniform matte surface: very soft cloudy mottle + fine grain, no lines or streaks
+  vec2 roadTexture(vec2 p) {
+    float fw = length(fwidth(p));
+    float fadeM = 1.0 - smoothstep(0.35 / 3.0,  0.9 / 3.0,  fw);
+    float fadeF = 1.0 - smoothstep(0.35 / 70.0, 0.9 / 70.0, fw);
+    float broad = rNoise(p * 0.55 + 3.0);
+    float mid   = rNoise(p * 2.4)  * fadeM + 0.5 * (1.0 - fadeM);
+    float fine  = rNoise(p * 70.0) * fadeF + 0.5 * (1.0 - fadeF);
+    float g = 0.45 * broad + 0.25 * mid + 0.30 * fine;
+    return vec2(g, 0.0);
+  }
+`;
+
+const floorFragmentShader = `
+  ${roadNoiseGLSL}
+  uniform vec3 uPaintColor;
+  uniform float uLightsOn;
+  varying vec3 vWorldPos;
+
+  void main() {
+    vec2 p = vWorldPos.xz;
+
+    // Focused circular spotlight pool under the car with a soft but defined edge
+    vec2 q = vec2(p.x / 3.1, (p.y - 0.1) / 3.7);
+    float r = length(q);
+    float pool = 1.0 - smoothstep(0.30, 1.0, r);
+    pool = pool * pool * (3.0 - 2.0 * pool);
+    float core = exp(-r * r * 3.0);
+
+    vec3 bg = vec3(0.014, 0.016, 0.021);            // near-black glossy floor
+    vec3 floorColor = bg;
+    floorColor += vec3(0.105, 0.110, 0.125) * pool;  // soft grey pool
+    floorColor += vec3(0.150, 0.150, 0.165) * core;  // brighter hotspot under the key light
+
+    // Paint-coloured bounce glow on the floor, to the right/behind the car (like the reference)
+    vec2 g = vec2((p.x - 2.6) / 3.2, (p.y + 1.0) / 2.0);
+    floorColor += uPaintColor * exp(-dot(g, g) * 1.15) * 0.30;
+    // Thin red streak at the far right horizon
+    float u = dot(p, vec2(0.75, -0.62));
+    float v = dot(p, vec2(0.62, 0.75));
+    float sv = (v + 4.6) / 0.85;
+    float su = (u - 4.5) / 3.2;
+    float streak = exp(-sv * sv) * smoothstep(1.0, 3.0, u) * exp(-su * su);
+    floorColor += uPaintColor * streak * 1.1;
+
+    // Taillight glow behind the car
+    float rearDist = length(vec2(p.x / 2.4, (p.y + 2.6) / 1.6));
+    floorColor += vec3(0.75, 0.07, 0.10) * exp(-rearDist * rearDist * 1.2) * mix(0.10, 0.40, uLightsOn);
+
+    // Headlight pool in front of the car when lights are ON
+    float frontDist = length(vec2(p.x / 2.6, (p.y - 4.2) / 3.2));
+    floorColor += vec3(0.72, 0.84, 1.0) * exp(-frontDist * frontDist * 0.9) * (0.38 * uLightsOn);
+
+    vec2 rt = roadTexture(p);
+    floorColor *= 0.75 + 0.5 * rt.x;
+
+    // Hard road surface: only a faint, grain-broken reflection
+    // (old glossy mirror floor note:) reflection is crisp right next to the car and fades with distance
+    vec2 off = max(abs(p) - vec2(0.95, 2.15), 0.0);
+    float distFromCar = length(off);
+    float alpha = mix(0.90, 0.99, smoothstep(0.0, 1.8, distFromCar));
+    alpha = clamp(alpha + (rt.x - 0.5) * 0.10 - rt.y * 0.05, 0.0, 1.0);
+    alpha = mix(alpha, 1.0, smoothstep(0.75, 1.3, r));
+
+    gl_FragColor = vec4(floorColor, alpha);
+  }
+`;
+
 export class VehicleScene {
   constructor(container, onProgress) {
     this.container = container;
     this.onProgress = onProgress;
     this.parts = {};
+    this.reflectionParts = {};
     this.targets = {};
     this.state = { locked: false, lights: false, charge: false, moving: false };
     this.targetRayOpacity = 0.0;
     this.currentRayOpacity = 0.0;
+    this.targetLightsMix = 0.0;
+    this.currentLightsMix = 0.0;
     this.paused = false;
 
     this.wheelPivots = {
@@ -82,7 +199,9 @@ export class VehicleScene {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(32, 1, 0.05, 100);
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const isMobile = window.innerWidth < 900;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, isMobile ? 1.5 : 2));
+    // this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setClearColor(0x060709, 1);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -96,14 +215,14 @@ export class VehicleScene {
     this.controls.dampingFactor = 0.065;
     this.controls.minDistance = 4.7;
     this.controls.maxDistance = 11;
-    this.controls.maxPolarAngle = Math.PI * 0.49;
+    this.controls.maxPolarAngle = Math.PI * 0.48;
     this.controls.minPolarAngle = 0.08;
     this.controls.enablePan = false;
     this.controls.rotateSpeed = 0.65;
     this.controls.zoomSpeed = 0.75;
     this.controls.autoRotateSpeed = 0.65;
-    this.controls.target.set(0, 0.68, 0);
-    this.camera.position.set(4.35, 2.25, 5.35);
+    this.controls.target.set(0, 0.58, 0);
+    this.camera.position.set(4.15, 1.45, 5.05);
     this.controls.update();
 
     this.raycaster = new THREE.Raycaster();
@@ -119,31 +238,34 @@ export class VehicleScene {
 
   setupEnvironment() {
     this.scene.background = new THREE.Color(0x060709);
+    this.scene.fog = new THREE.FogExp2(0x060709, 0.042);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const room = new RoomEnvironment();
     this.scene.environment = pmrem.fromScene(room, 0.04).texture;
-    this.scene.environmentIntensity = 0.3;
+    this.scene.environmentIntensity = 0.48;
     room.dispose();
     pmrem.dispose();
 
-    this.scene.add(new THREE.HemisphereLight(0x181e28, 0x040507, 0.4));
+    this.scene.add(new THREE.HemisphereLight(0x2a3140, 0x101217, 0.5));
 
     // Studio key spotlight
-    const keySpot = new THREE.SpotLight(0xffffff, 8.5, 18, Math.PI / 4.2, 0.65, 1.4);
-    keySpot.position.set(2.6, 6.2, 3.4);
+    const keySpot = new THREE.SpotLight(0xffffff, 11, 20, Math.PI / 6.5, 0.9, 1.3);
+    keySpot.position.set(1.4, 7.4, 2.4);
     const keyTarget = new THREE.Object3D();
-    keyTarget.position.set(0.1, 0.6, 0.7);
+    keyTarget.position.set(0, 0.3, 0.2);
     this.scene.add(keyTarget);
     keySpot.target = keyTarget;
     keySpot.castShadow = true;
-    keySpot.shadow.mapSize.set(2048, 2048);
+    const shadowSize = window.innerWidth < 900 ? 1024 : 2048;
+    keySpot.shadow.mapSize.set(shadowSize, shadowSize);
+    // keySpot.shadow.mapSize.set(2048, 2048);
     keySpot.shadow.bias = -0.00015;
     this.scene.add(keySpot);
 
     // Overhead roofline highlight
-    const roofStrip = new THREE.SpotLight(0xedf3fc, 4.8, 15, Math.PI / 5, 0.85, 1.8);
-    roofStrip.position.set(0, 7.2, 0.2);
+    const roofStrip = new THREE.SpotLight(0xf6f4f4, 5, 16, Math.PI / 8, 1.0, 1.6);
+    roofStrip.position.set(0, 7.8, 0.3);
     const roofTarget = new THREE.Object3D();
     roofTarget.position.set(0, 0.7, 0);
     this.scene.add(roofTarget);
@@ -165,50 +287,89 @@ export class VehicleScene {
   }
 
   createCarpetRoad() {
-    const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 1024;
-    const ctx = canvas.getContext('2d');
+    this.floorUniforms = {
+      uPaintColor: { value: new THREE.Color(PAINTS.red) },
+      uLightsOn: { value: 0.0 },
+    };
 
-    ctx.fillStyle = '#06070a';
-    ctx.fillRect(0, 0, 512, 1024);
-
-    const imgData = ctx.getImageData(0, 0, 512, 1024);
-    const data = imgData.data;
-    for (let i = 0; i < data.length; i += 4) {
-      const noise = (Math.random() - 0.5) * 8;
-      data[i] = Math.min(255, Math.max(0, data[i] + noise));
-      data[i + 1] = Math.min(255, Math.max(0, data[i + 1] + noise));
-      data[i + 2] = Math.min(255, Math.max(0, data[i + 2] + noise));
-    }
-    ctx.putImageData(imgData, 0, 0);
-
-    const longMask = ctx.createLinearGradient(0, 0, 0, 1024);
-    longMask.addColorStop(0, 'rgba(6,7,9,1)');
-    longMask.addColorStop(0.12, 'rgba(6,7,9,0)');
-    longMask.addColorStop(0.88, 'rgba(6,7,9,0)');
-    longMask.addColorStop(1, 'rgba(6,7,9,1)');
-    ctx.fillStyle = longMask;
-    ctx.fillRect(0, 0, 512, 1024);
-
-    const roadTex = new THREE.CanvasTexture(canvas);
-    roadTex.wrapS = THREE.RepeatWrapping;
-    roadTex.wrapT = THREE.ClampToEdgeWrapping;
-    roadTex.repeat.set(10, 1);
-
-    const roadGeom = new THREE.PlaneGeometry(30, 24);
-    const roadMat = new THREE.MeshStandardMaterial({
-      map: roadTex,
-      color: 0x08090c,
-      roughness: 0.98,
-      metalness: 0.02,
+    const floorGeom = new THREE.PlaneGeometry(42, 42);
+    const floorMat = new THREE.ShaderMaterial({
+      uniforms: this.floorUniforms,
+      vertexShader: floorVertexShader,
+      fragmentShader: floorFragmentShader,
+      transparent: true,
+      depthWrite: false,
     });
 
-    const road = new THREE.Mesh(roadGeom, roadMat);
-    road.rotation.x = -Math.PI / 2;
-    road.position.set(0, 0.001, 1.2);
-    road.receiveShadow = true;
-    this.scene.add(road);
+    const floor = new THREE.Mesh(floorGeom, floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.set(0, 0.0, 0);
+    floor.renderOrder = 2;
+    this.scene.add(floor);
+    // Visible focused light pool on the road (additive so it always reads against the dark floor)
+    const poolMat = new THREE.ShaderMaterial({
+      uniforms: this.floorUniforms,
+      vertexShader: floorVertexShader,
+      fragmentShader: `
+        ${roadNoiseGLSL}
+        uniform vec3 uPaintColor;
+        uniform float uLightsOn;
+        varying vec3 vWorldPos;
+        void main() {
+          vec2 p = vWorldPos.xz;
+
+          // Crisp-edged neutral grey spotlight disc (flat plateau, slightly brighter toward the light side)
+          vec2 pc = p - vec2(-0.15, 0.25);
+          float r = length(vec2(pc.x / 3.5, pc.y / 4.1));
+          float disc = 1.0 - smoothstep(0.80, 0.97, r);
+          float grad = 0.78 + 0.22 * exp(-r * r * 2.2);
+
+          // Car shadow on the road: dark and tight against the body, offset away from the light
+          vec2 sp = p - vec2(0.28, -0.22);
+          vec2 off = max(abs(sp) - vec2(0.80, 1.95), 0.0);
+          float sd = length(off);
+          float shadow = pow(1.0 - smoothstep(0.0, 1.15, sd), 1.4);
+          float lit = 1.0 - 0.96 * shadow;
+
+          vec3 tint = vec3(0.702, 0.584, 0.596);   // #b39598
+          vec2 rt = roadTexture(p);
+          float grain = 0.82 + 0.36 * rt.x;                       // subtle uniform mottle
+          float u = dot(p, vec2(0.75, -0.62));
+          float side = 0.88 + 0.24 * smoothstep(-4.0, 4.0, u);    // smooth darker-left to lighter-right
+          vec3 col = tint * 0.55 * disc * grad * lit * grain * side;
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const poolMesh = new THREE.Mesh(new THREE.PlaneGeometry(42, 42), poolMat);
+    poolMesh.rotation.x = -Math.PI / 2;
+    poolMesh.position.y = 0.002;
+    poolMesh.renderOrder = 2.5;
+    this.scene.add(poolMesh);
+    // Car shadow on the road: dark, tight, drawn over floor + reflection so it is always visible
+    const shadowMat = new THREE.ShaderMaterial({
+      vertexShader: floorVertexShader,
+      fragmentShader: `
+        varying vec3 vWorldPos;
+        void main() {
+          vec2 sp = vWorldPos.xz - vec2(0.30, -0.20);
+          vec2 off = max(abs(sp) - vec2(0.92, 2.10), 0.0);
+          float sd = length(off);
+          float sh = pow(1.0 - smoothstep(0.0, 1.25, sd), 1.3);
+          gl_FragColor = vec4(0.0, 0.0, 0.0, sh * 0.92);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+    });
+    const roadShadow = new THREE.Mesh(new THREE.PlaneGeometry(42, 42), shadowMat);
+    roadShadow.rotation.x = -Math.PI / 2;
+    roadShadow.position.y = 0.003;
+    roadShadow.renderOrder = 3.5;
+    this.scene.add(roadShadow);
   }
 
   createContactShadow() {
@@ -224,17 +385,18 @@ export class VehicleScene {
     ctx.fillRect(0, 0, 512, 512);
 
     const shadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(6.6, 3.4),
+      new THREE.PlaneGeometry(6.2, 3.0),
       new THREE.MeshBasicMaterial({
         map: new THREE.CanvasTexture(shadowCanvas),
         transparent: true,
         depthWrite: false,
-        opacity: 0.9,
+        opacity: 1.0,
       })
     );
     shadow.rotation.x = -Math.PI / 2;
     shadow.rotation.z = Math.PI / 2;
-    shadow.position.y = 0.003;
+    shadow.position.set(0.22, 0.004, -0.15);
+    shadow.renderOrder = 3;
     this.scene.add(shadow);
   }
 
@@ -281,42 +443,63 @@ export class VehicleScene {
     this.scene.add(this.leftRay);
     this.scene.add(this.rightRay);
 
-    // Studio overhead ambient beam
-    const studioLength = 9.0;
+    // Diagonal studio spotlight beam: upper-left -> lower-right ("\\" on screen), landing beside the car
+    const beamSrc = new THREE.Vector3(-3.6, 8.2, 2.6);
+    const beamDst = new THREE.Vector3(0.3, 0.0, 0.5);
+    const studioLength = beamSrc.distanceTo(beamDst) * 1.18;
     this.studioRayUniforms = {
-      uColor: { value: new THREE.Color(0xeef4fc) },
-      uOpacity: { value: 0.16 },
+      uColor: { value: new THREE.Color(0xf4efef) },
+      uOpacity: { value: 0.05 },
       uHeight: { value: studioLength },
     };
 
     const studioRayMaterial = new THREE.ShaderMaterial({
       uniforms: this.studioRayUniforms,
       vertexShader: rayVertexShader,
-      fragmentShader: rayFragmentShader,
+      fragmentShader: studioBeamFragmentShader,
       transparent: true,
       blending: THREE.AdditiveBlending,
       side: THREE.FrontSide,
       depthWrite: false,
     });
 
-    const studioBeamGeom = new THREE.CylinderGeometry(0.45, 2.6, studioLength, 64, 32, true);
-    studioBeamGeom.translate(0, -studioLength / 2, 0);
-    studioBeamGeom.rotateX(-Math.PI / 2);
+    const makeStudioBeam = (r0, r1, opacityScale) => {
+      const geom = new THREE.CylinderGeometry(r0, r1, studioLength, 64, 32, true);
+      geom.translate(0, -studioLength / 2, 0);
+      geom.rotateX(-Math.PI / 2);
+      const mat = studioRayMaterial.clone();
+      mat.uniforms = {
+        uColor: this.studioRayUniforms.uColor,
+        uOpacity: { value: this.studioRayUniforms.uOpacity.value * opacityScale },
+        uHeight: this.studioRayUniforms.uHeight,
+      };
+      const mesh = new THREE.Mesh(geom, mat);
+      mesh.renderOrder = 24;
+      return mesh;
+    };
 
     this.studioRayGroup = new THREE.Group();
-    this.studioRayGroup.position.set(2.6, 6.2, 3.4);
-    this.studioRayGroup.lookAt(0.1, 0.6, 0.7);
-
-    const studioRayMesh = new THREE.Mesh(studioBeamGeom, studioRayMaterial);
-    this.studioRayGroup.add(studioRayMesh);
+    this.studioRayGroup.position.copy(beamSrc);
+    this.studioRayGroup.lookAt(beamDst);
+    this.studioRayGroup.add(makeStudioBeam(0.45, 3.4, 1.0));   // wide soft halo
+    this.studioRayGroup.add(makeStudioBeam(0.18, 1.5, 1.1));   // brighter inner core
     this.scene.add(this.studioRayGroup);
   }
 
   async load() {
     const loader = new GLTFLoader();
-    const gltf = await loader.loadAsync('./models/car-vf7.glb', event => {
-      if (event.total) this.onProgress?.((event.loaded / event.total) * 0.85);
-    });
+
+  const dracoLoader = new DRACOLoader();
+  dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
+  loader.setDRACOLoader(dracoLoader);
+  loader.setMeshoptDecoder(MeshoptDecoder);
+
+  const gltf = await loader.loadAsync('./models/car-vf7_1.glb', event => {
+    if (event.total) this.onProgress?.((event.loaded / event.total) * 0.85);
+  });
+    // const gltf = await loader.loadAsync('./models/car-vf7_1.glb', event => {
+    //   if (event.total) this.onProgress?.((event.loaded / event.total) * 0.85);
+    // });
     this.onProgress?.(0.88);
     gltf.scene.updateMatrixWorld(true);
 
@@ -352,12 +535,14 @@ export class VehicleScene {
       const geometry = source.geometry.clone();
       geometry.applyMatrix4(source.matrixWorld);
       geometry.applyMatrix4(normalize);
+      if (!geometry.attributes.normal) geometry.computeVertexNormals();
       this.partitionGeometry(geometry, index);
       source.geometry.dispose();
     });
 
     this.setupLightingEffects();
     this.createChargePort();
+    this.createFloorReflection();
     this.onProgress?.(0.96);
     this.animate();
     this.onProgress?.(1);
@@ -600,51 +785,118 @@ export class VehicleScene {
     this.vehicle.add(this.chargePivot);
   }
 
+  createFloorReflection() {
+    this.reflectionGroup = new THREE.Group();
+    this.reflectionGroup.scale.set(1, -1, 1);
+    this.reflectionGroup.position.y = -0.004;
+
+    const cloneInto = (sourceObj, targetParent) => {
+      for (const child of sourceObj.children) {
+        if (child.isLight) continue;
+        if (child.isMesh) {
+          const mirrored = new THREE.Mesh(child.geometry, child.material);
+          mirrored.position.copy(child.position);
+          mirrored.rotation.copy(child.rotation);
+          mirrored.scale.copy(child.scale);
+          mirrored.castShadow = false;
+          mirrored.receiveShadow = false;
+          // Draw reflection strictly before the semi-transparent floor (renderOrder 2)
+          mirrored.renderOrder = child.renderOrder >= 15 ? 1 : 0;
+          targetParent.add(mirrored);
+        } else if (child.isGroup) {
+          const groupClone = new THREE.Group();
+          groupClone.position.copy(child.position);
+          groupClone.rotation.copy(child.rotation);
+          groupClone.scale.copy(child.scale);
+          targetParent.add(groupClone);
+          for (const [partName, partGroup] of Object.entries(this.parts)) {
+            if (partGroup === child) {
+              this.reflectionParts[partName] = groupClone;
+            }
+          }
+          cloneInto(child, groupClone);
+        }
+      }
+    };
+
+    cloneInto(this.vehicle, this.reflectionGroup);
+    this.scene.add(this.reflectionGroup);
+  }
+
   togglePart(part) {
     if (part === 'lock') {
       this.state.locked = !this.state.locked;
       return this.state.locked;
     }
     if (part === 'lights') {
-      this.state.lights = !this.state.lights;
-      const on = this.state.lights;
-
-      this.materials[4].emissiveIntensity = on ? 4.8 : 0.0;
-      this.materials[4].opacity = on ? 0.92 : 0.42;
-
-      this.materials[5].emissiveIntensity = on ? 4.2 : 0.0;
-      this.materials[5].opacity = on ? 0.92 : 0.5;
-
-      if (this.leftHeadlight) this.leftHeadlight.intensity = on ? 7.5 : 0;
-      if (this.rightHeadlight) this.rightHeadlight.intensity = on ? 7.5 : 0;
-      if (this.frontGlow) this.frontGlow.intensity = on ? 3.0 : 0;
-      if (this.rearLight) this.rearLight.intensity = on ? 4.2 : 0;
-
-      this.targetRayOpacity = on ? 0.48 : 0.0;
-      return this.state.lights;
+      return this.setLights(!this.state.lights);
     }
     if (part === 'charge') {
       this.state.charge = !this.state.charge;
       return this.state.charge;
     }
     if (part === 'moving') {
-      this.state.moving = !this.state.moving;
-      return this.state.moving;
+      return this.setMoving(!this.state.moving);
     }
     return false;
   }
 
+  setLights(on) {
+    this.state.lights = Boolean(on);
+    const active = this.state.lights;
+
+    if (this.materials && this.materials[4]) {
+      this.materials[4].emissiveIntensity = active ? 4.8 : 0.0;
+      this.materials[4].opacity = active ? 0.92 : 0.42;
+    }
+    if (this.materials && this.materials[5]) {
+      this.materials[5].emissiveIntensity = active ? 4.2 : 0.0;
+      this.materials[5].opacity = active ? 0.92 : 0.5;
+    }
+
+    if (this.leftHeadlight) this.leftHeadlight.intensity = active ? 7.5 : 0;
+    if (this.rightHeadlight) this.rightHeadlight.intensity = active ? 7.5 : 0;
+    if (this.frontGlow) this.frontGlow.intensity = active ? 3.0 : 0;
+    if (this.rearLight) this.rearLight.intensity = active ? 4.2 : 0;
+
+    this.targetRayOpacity = active ? 0.48 : 0.0;
+    this.targetLightsMix = active ? 1.0 : 0.0;
+    return this.state.lights;
+  }
+
+  setMoving(on) {
+    this.state.moving = Boolean(on);
+    return this.state.moving;
+  }
+
   setPart(part, open) { if (part in this.targets) this.targets[part] = open ? 1 : 0; }
-  setPaint(name) { if (PAINTS[name] !== undefined) this.paint.color.setHex(PAINTS[name]); }
+  setPaint(name) {
+    if (PAINTS[name] !== undefined) {
+      this.paint.color.setHex(PAINTS[name]);
+      if (this.floorUniforms) this.floorUniforms.uPaintColor.value.setHex(PAINTS[name]);
+    }
+  }
   setAutoRotate(enabled) { this.controls.autoRotate = enabled; }
 
   setCamera(preset) {
+    // Three-quarter view alternates: car facing left <-> car facing right on each click
+    this.heroSide = this.heroSide || 'left';
+    this.lastCameraPreset = this.lastCameraPreset || 'hero';
+    if (preset === 'hero' && this.lastCameraPreset === 'hero') {
+      this.heroSide = this.heroSide === 'left' ? 'right' : 'left';
+    } else if (preset === 'reset') {
+      this.heroSide = 'left';
+    }
+    this.lastCameraPreset = preset;
+
+    const heroLeft = new THREE.Vector3(4.15, 1.45, 5.05);   // car faces left on screen
+    const heroRight = new THREE.Vector3(-4.15, 1.45, 5.05); // car faces right on screen
     const destinations = {
-      hero: new THREE.Vector3(4.35, 2.25, 5.35), reset: new THREE.Vector3(4.35, 2.25, 5.35),
+      hero: this.heroSide === 'left' ? heroLeft : heroRight, reset: heroLeft,
       side: new THREE.Vector3(7.8, 1.65, 0.02), top: new THREE.Vector3(0.01, 8.8, 0.01),
     };
     this.cameraDestination = destinations[preset] || destinations.hero;
-    this.targetDestination = new THREE.Vector3(0, preset === 'top' ? 0 : 0.68, 0);
+    this.targetDestination = new THREE.Vector3(0, preset === 'top' ? 0 : 0.58, 0);
     if (this.reducedMotion) {
       this.camera.position.copy(this.cameraDestination);
       this.controls.target.copy(this.targetDestination);
@@ -656,13 +908,14 @@ export class VehicleScene {
     let start = null;
     this.renderer.domElement.addEventListener('pointerdown', event => { start = { x: event.clientX, y: event.clientY }; });
     this.renderer.domElement.addEventListener('pointerup', event => {
-      if (!start || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 5 || !this.vehicle) return;
+      if (!start || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 12 || !this.vehicle) return;
       const rect = this.renderer.domElement.getBoundingClientRect();
       this.pointer.set((event.clientX - rect.left) / rect.width * 2 - 1, -(event.clientY - rect.top) / rect.height * 2 + 1);
       this.raycaster.setFromCamera(this.pointer, this.camera);
       const hits = this.raycaster.intersectObject(this.vehicle, true);
-      const hit = hits.find(item => item.object.userData.part && item.object.userData.part !== 'body' && !item.object.userData.part.startsWith('wheel'));
-      if (hit) this.container.dispatchEvent(new CustomEvent('vehicle-part', { detail: hit.object.userData.part }));
+      if (hits.length > 0) {
+        this.container.dispatchEvent(new CustomEvent('vehicle-part', { detail: 'lights' }));
+      }
     });
   }
 
@@ -699,12 +952,19 @@ export class VehicleScene {
     if (this.headlightRayUniforms) {
       this.headlightRayUniforms.uOpacity.value = this.currentRayOpacity;
     }
+    this.currentLightsMix = THREE.MathUtils.lerp(this.currentLightsMix, this.targetLightsMix, speed * 1.5);
+    if (this.floorUniforms) {
+      this.floorUniforms.uLightsOn.value = this.currentLightsMix;
+    }
 
     if (this.state.moving) {
       const wheelSpin = delta * 10;
       ['wheelFrontLeft', 'wheelFrontRight', 'wheelRearLeft', 'wheelRearRight'].forEach(wheel => {
         if (this.parts[wheel]) {
           this.parts[wheel].rotation.x += wheelSpin;
+          if (this.reflectionParts[wheel]) {
+            this.reflectionParts[wheel].rotation.x = this.parts[wheel].rotation.x;
+          }
         }
       });
     }
