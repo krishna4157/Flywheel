@@ -1,12 +1,12 @@
 param(
-  [Parameter(Mandatory=$true)][string]$GlbPath,
+  [string]$GlbPath = "",
   [string]$ThreeSrc = ""
 )
 $ErrorActionPreference = "Stop"
 $Dest = "app/src/main/assets/homescreen"
 
-New-Item -ItemType Directory -Force -Path "$Dest/models", "$Dest/vendor/three/build", "$Dest/vendor/three/examples/jsm" | Out-Null
-Copy-Item -Force $GlbPath "$Dest/models/car-vf7_1.glb"
+New-Item -ItemType Directory -Force -Path "$Dest/models", "$Dest/vendor/three/build", "$Dest/vendor/three/examples/jsm", "$Dest/vendor/three/examples/jsm/libs", "$Dest/vendor/three/examples/jsm/libs/draco" | Out-Null
+if ($GlbPath) { $GlbDest = "$Dest/models/car-vf7_1.glb"; if ($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($GlbPath) -ne $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($GlbDest)) { Copy-Item -Force $GlbPath $GlbDest } }
 
 $TmpDir = ""
 if (-not $ThreeSrc) {
@@ -25,6 +25,8 @@ Copy-Item -Recurse -Force "$ThreeSrc/examples/jsm/controls" "$Dest/vendor/three/
 Copy-Item -Recurse -Force "$ThreeSrc/examples/jsm/environments" "$Dest/vendor/three/examples/jsm/"
 Copy-Item -Recurse -Force "$ThreeSrc/examples/jsm/loaders" "$Dest/vendor/three/examples/jsm/"
 Copy-Item -Recurse -Force "$ThreeSrc/examples/jsm/utils" "$Dest/vendor/three/examples/jsm/"
+Copy-Item -Force "$ThreeSrc/examples/jsm/libs/meshopt_decoder.module.js" "$Dest/vendor/three/examples/jsm/libs/"
+Copy-Item -Recurse -Force "$ThreeSrc/examples/jsm/libs/draco/gltf" "$Dest/vendor/three/examples/jsm/libs/draco/"
 
 if ($TmpDir) { Remove-Item -Recurse -Force $TmpDir }
 Write-Host "Done! Offline Three.js and car-vf7_1.glb are ready in $Dest."
