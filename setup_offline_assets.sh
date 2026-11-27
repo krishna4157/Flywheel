@@ -11,7 +11,7 @@ if [ -z "$GLB_PATH" ] || [ ! -f "$GLB_PATH" ]; then
   exit 1
 fi
 
-mkdir -p "$DEST/models" "$DEST/vendor/three/build" "$DEST/vendor/three/examples/jsm"
+mkdir -p "$DEST/models" "$DEST/vendor/three/build" "$DEST/vendor/three/examples/jsm" "$DEST/vendor/three/examples/jsm/libs/draco"
 cp "$GLB_PATH" "$DEST/models/car-vf7_1.glb"
 
 TMP_DIR=""
@@ -30,6 +30,8 @@ cp -R "$THREE_SRC/examples/jsm/controls" "$DEST/vendor/three/examples/jsm/"
 cp -R "$THREE_SRC/examples/jsm/environments" "$DEST/vendor/three/examples/jsm/"
 cp -R "$THREE_SRC/examples/jsm/loaders" "$DEST/vendor/three/examples/jsm/"
 cp -R "$THREE_SRC/examples/jsm/utils" "$DEST/vendor/three/examples/jsm/"
+cp "$THREE_SRC/examples/jsm/libs/meshopt_decoder.module.js" "$DEST/vendor/three/examples/jsm/libs/"
+cp -R "$THREE_SRC/examples/jsm/libs/draco/gltf" "$DEST/vendor/three/examples/jsm/libs/draco/"
 
 if [ -n "$TMP_DIR" ]; then
   rm -rf "$TMP_DIR"
