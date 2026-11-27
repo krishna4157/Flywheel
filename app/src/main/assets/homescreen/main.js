@@ -204,7 +204,7 @@ document.addEventListener('visibilitychange', () => {
 async function start() {
   try {
     vehicle = new VehicleScene($('#scene'), progress => {
-      const bar = $('#loading-progress');
+      const bar = $('#loading-bar');
       if (bar) bar.style.width = `${Math.round(progress * 100)}%`;
       const detail = $('#loading-detail');
       if (progress > 0.85 && detail) detail.textContent = 'Preparing interactive controls';
@@ -224,7 +224,7 @@ async function start() {
     console.error('Unable to initialize vehicle:', error);
     const detail = $('#loading-detail');
     if (detail) detail.textContent = 'The vehicle could not load. Refresh to try again.';
-    const bar = $('#loading-progress');
+    const bar = $('#loading-bar');
     if (bar) bar.style.background = '#d57575';
     document.body.dataset.ready = 'error';
   }
