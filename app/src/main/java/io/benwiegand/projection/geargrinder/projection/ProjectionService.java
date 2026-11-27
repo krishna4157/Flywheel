@@ -77,7 +77,8 @@ public class ProjectionService implements InputEventConverter.ConvertedInputEven
     private final AudioManager audioManager;
     private final PowerManager powerManager;
     private final SettingsManager settingsManager;
-
+    private PowerManager.WakeLock wakeLock;
+    
     private final ProjectionKeyguardTracker keyguardTracker;
 
     public interface Listener {
@@ -144,7 +145,7 @@ public class ProjectionService implements InputEventConverter.ConvertedInputEven
 
         if (started) onProjectionStop();    // already paused if projection is suspended
 
-        context.unregisterReceiver(screenOffReceiver);
+        releaseWakeLock();        context.unregisterReceiver(screenOffReceiver);
     }
 
     public Throwable getError() {
@@ -175,12 +176,14 @@ public class ProjectionService implements InputEventConverter.ConvertedInputEven
     private void onProjectionStart() {
         Log.d(TAG, "projection start");
         projectionListener.onProjectionStarted();
+        acquireWakeLock();
         if (!powerManager.isInteractive()) startScreenWakeActivity();
     }
 
     private void onProjectionStop() {
         Log.d(TAG, "projection stop");
         pauseMedia();
+        releaseWakeLock();
         stopScreenWakeActivity();
     }
 
@@ -189,11 +192,35 @@ public class ProjectionService implements InputEventConverter.ConvertedInputEven
         audioManager.requestAudioFocus(new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
                 .build());
     }
-
+    private void acquireWakeLock() {
+        if (wakeLock == null) {
+            wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Geargrinder:ProjectionWakeLock");
+            wakeLock.setReferenceCounted(false);
+        }
+        if (!wakeLock.isHeld()) {
+            wakeLock.acquire();
+        }
+    }
+    private void releaseWakeLock() {
+        if (wakeLock != null && wakeLock.isHeld()) {
+            wakeLock.release();
+        }
+    }
+    
     private void startScreenWakeActivity() {
         if (!settingsManager.isKeepScreenAwakeEnabled()) return;
         Log.i(TAG, "starting screen wake activity");
         try {
+            if (privd != null) {
+                try {
+                    if (privd.launchActivity(new ComponentName(context, ScreenWakeActivity.class), Display.DEFAULT_DISPLAY) != -1) {
+                        screenWakeActivityStarted = true;
+                        return;
+                    }
+                    } catch (Throwable t) {
+                    Log.w(TAG, "privd failed to launch screen wake activity, falling back", t);
+                }
+            }
             context.startActivity(
                     new Intent(context, ScreenWakeActivity.class)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
