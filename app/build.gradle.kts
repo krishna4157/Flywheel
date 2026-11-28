@@ -38,6 +38,7 @@ android {
 }
 
 dependencies {
+    implementation("com.github.QWEA0:liquidglass:v2.0.11")
     implementation(project(":libprivd"))
 
     implementation(libs.appcompat)

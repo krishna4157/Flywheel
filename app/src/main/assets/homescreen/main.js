@@ -213,7 +213,7 @@ async function start() {
     await vehicle.load();
 
     // Default behaviors: wheel rotation ON, lights ON from 6:00 PM to 5:00 AM
-    state.moving = vehicle.setMoving(true);
+    state.moving = vehicle.setMoving(false);
     syncAutoLights(true);
     scheduleHourlyLightCheck();
 

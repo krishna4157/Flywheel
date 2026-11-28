@@ -10,6 +10,7 @@ import io.benwiegand.projection.geargrinder.proto.ProtoParser;
 import io.benwiegand.projection.geargrinder.proto.data.readable.av.AVChannelMeta;
 import io.benwiegand.projection.geargrinder.proto.data.readable.input.InputChannelMeta;
 import io.benwiegand.projection.geargrinder.proto.data.readable.sensor.SensorChannelMeta;
+import io.benwiegand.projection.geargrinder.proto.data.readable.nav.NavigationChannelMeta;
 
 public interface ChannelMeta {
     int channelId();
@@ -46,8 +47,13 @@ public interface ChannelMeta {
             if (metaField != null)
                 return InputChannelMeta.parse(channelId, buffer, metaField.offset(), metaField.length());
 
+            // navigation status channel meta (field 8)
+            metaField = ProtoParser.getSingle(fields.get(8), ProtoParser.ProtoVarData.class);
+            if (metaField != null)
+                return NavigationChannelMeta.parse(channelId, buffer, metaField.offset(), metaField.length());
+
             // known fields but not yet parsed/implemented
-            for (int fieldNumber : new int[] {5, 6, 8, 12}) {
+            for (int fieldNumber : new int[] {5, 6, 12}) {
                 // field 5: av/mic input channel
                 // field 6: bluetooth channel
                 // field 8: navigation channel

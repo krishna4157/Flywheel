@@ -8,6 +8,7 @@ import static io.benwiegand.projection.geargrinder.util.UiUtil.dpToPx;
 
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
@@ -20,6 +21,7 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.widget.ImageButton;
 import android.widget.ImageView;
+import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -43,6 +45,19 @@ public class MediaControlsWidget {
     private static final String TAG = MediaControlsWidget.class.getSimpleName();
 
     private static final boolean LOG_DEBUG = false;
+    private static final String PREFS_NAME = "flywheel_media_prefs";
+    private static final String KEY_SELECTED_MUSIC_PKG = "selected_music_package";
+
+    private static final String[] FALLBACK_MUSIC_PACKAGES = new String[] {
+            "app.rvx.android.apps.youtube.music",
+            "com.google.android.apps.youtube.music",
+            "com.spotify.music",
+            "com.apple.android.music",
+            "com.amazon.mp3",
+            "com.jio.media.jiobeats",
+            "com.gaana",
+            "com.bsbportal.music"
+    };
 
     private final Context context;
     private final View root;
@@ -50,6 +65,7 @@ public class MediaControlsWidget {
 
     private final ProjectionTaskManager taskManager;
     private final Supplier<Optional<PackageService.ServiceBinder>> getPackageBinder;
+    private final SharedPreferences mediaPrefs;
 
     private final ResourceLoaderThread artLoaderThread;
     private Object artLoadToken = new Object();
@@ -58,6 +74,8 @@ public class MediaControlsWidget {
     private final MediaSessionManager mediaSessionManager;
 
     private final Deque<SessionWrapper> orderedMediaSessions = new LinkedList<>();
+    private boolean launcherVisible = true;
+    private boolean enabledInSettings = true;
 
     public MediaControlsWidget(View root, Handler handler, ProjectionTaskManager taskManager, Supplier<Optional<PackageService.ServiceBinder>> getPackageBinder, SettingsManager settingsManager) {
         context = root.getContext();
@@ -65,26 +83,25 @@ public class MediaControlsWidget {
         this.handler = handler;
         this.taskManager = taskManager;
         this.getPackageBinder = getPackageBinder;
+        this.mediaPrefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
 
         artLoaderThread = new ResourceLoaderThread(handler, -1);
 
         notificationListenerComponent = new ComponentName(context, NotificationService.class);
         mediaSessionManager = context.getSystemService(MediaSessionManager.class);
 
-        if (!settingsManager.isShowMediaControlsEnabled()) {
+        enabledInSettings = settingsManager.isShowMediaControlsEnabled();
+        if (!enabledInSettings) {
             hide();
             return;
         }
 
-        try {
-            mediaSessionManager.addOnActiveSessionsChangedListener(this::onActiveMediaSessionsChanged, notificationListenerComponent, handler);
-            onActiveMediaSessionsChanged(mediaSessionManager.getActiveSessions(notificationListenerComponent));
-        } catch (SecurityException e) {
-            Log.w(TAG, "missing permission for media controls: " + e);
-            hide();
-        }
+        View touchTarget = root.findViewById(R.id.touch_target);
+        if (touchTarget != null) touchTarget.setOnClickListener(v -> openNowPlayingApp());
 
-        root.findViewById(R.id.touch_target).setOnClickListener(v -> openNowPlayingApp());
+        View emptyContainer = root.findViewById(R.id.media_empty_container);
+        if (emptyContainer != null) emptyContainer.setOnClickListener(v -> openSelectedMusicApp());
+
         root.findViewById(R.id.skip_prev_button).setOnClickListener(v -> {
             SessionWrapper session = getActiveSession();
             if (session == null) return;
@@ -100,8 +117,25 @@ public class MediaControlsWidget {
             if (session == null) return;
             session.skipNext();
         });
+
+        try {
+            mediaSessionManager.addOnActiveSessionsChangedListener(this::onActiveMediaSessionsChanged, notificationListenerComponent, handler);
+            onActiveMediaSessionsChanged(mediaSessionManager.getActiveSessions(notificationListenerComponent));
+        } catch (SecurityException e) {
+            Log.w(TAG, "missing permission for media controls: " + e);
+            showEmptyState();
+        }
     }
 
+    public void skipNextFromSwipe() {
+        SessionWrapper session = getActiveSession();
+        if (session != null) session.skipNext();
+    }
+
+    public void skipPrevFromSwipe() {
+        SessionWrapper session = getActiveSession();
+        if (session != null) session.skipPrev();
+    }
     public void destroy() {
         mediaSessionManager.removeOnActiveSessionsChangedListener(this::onActiveMediaSessionsChanged);
         for (SessionWrapper session : orderedMediaSessions)
@@ -112,8 +146,33 @@ public class MediaControlsWidget {
         root.setVisibility(View.GONE);
     }
 
+    public void setLauncherVisible(boolean visible) {
+        this.launcherVisible = visible;
+        if (!enabledInSettings) {
+            root.setVisibility(View.GONE);
+            return;
+        }
+        root.setVisibility(visible ? View.VISIBLE : View.GONE);
+    }
+
     private void show() {
-        root.setVisibility(View.VISIBLE);
+        if (enabledInSettings && launcherVisible) root.setVisibility(View.VISIBLE);
+    }
+
+    private void showEmptyState() {
+        show();
+        View activeContainer = root.findViewById(R.id.media_active_container);
+        View emptyContainer = root.findViewById(R.id.media_empty_container);
+        if (activeContainer != null) activeContainer.setVisibility(View.GONE);
+        if (emptyContainer != null) emptyContainer.setVisibility(View.VISIBLE);
+    }
+
+    private void showActiveState() {
+        show();
+        View activeContainer = root.findViewById(R.id.media_active_container);
+        View emptyContainer = root.findViewById(R.id.media_empty_container);
+        if (emptyContainer != null) emptyContainer.setVisibility(View.GONE);
+        if (activeContainer != null) activeContainer.setVisibility(View.VISIBLE);
     }
 
     private void updatePlaybackState(SessionWrapper session) {
@@ -129,14 +188,33 @@ public class MediaControlsWidget {
 
         PlaybackState playbackState = session.getPlaybackState();
         long actions = playbackState != null ? playbackState.getActions() : 0;
-        skipPrevButton.setVisibility((actions & ACTION_SKIP_TO_PREVIOUS) != 0 ? View.VISIBLE : View.GONE);
-        skipNextButton.setVisibility((actions & ACTION_SKIP_TO_NEXT) != 0 ? View.VISIBLE : View.GONE);
+        skipPrevButton.setVisibility((actions & ACTION_SKIP_TO_PREVIOUS) != 0 ? View.VISIBLE : View.INVISIBLE);
+        skipNextButton.setVisibility((actions & ACTION_SKIP_TO_NEXT) != 0 ? View.VISIBLE : View.INVISIBLE);
     }
 
     private void updateMetadata(SessionWrapper session) {
         MediaMetadata metadata = session != null ? session.getMetadata() : null;
         ImageView artImageView = root.findViewById(R.id.media_art_image);
+        TextView titleView = root.findViewById(R.id.media_title);
+        TextView subtitleView = root.findViewById(R.id.media_subtitle);
+
         artImageView.setImageResource(R.drawable.music);
+
+        if (titleView != null) {
+            String title = metadata != null ? metadata.getString(MediaMetadata.METADATA_KEY_TITLE) : null;
+            titleView.setText(title != null && !title.isEmpty() ? title : "Now Playing");
+        }
+        if (subtitleView != null) {
+            String artist = metadata != null ? metadata.getString(MediaMetadata.METADATA_KEY_ARTIST) : null;
+            if (artist == null || artist.isEmpty()) {
+                artist = metadata != null ? metadata.getString(MediaMetadata.METADATA_KEY_ALBUM) : null;
+            }
+            if (artist == null || artist.isEmpty()) {
+                artist = session != null ? session.getController().getPackageName() : "";
+            }
+            subtitleView.setText(artist);
+        }
+
         if (metadata == null) return;
 
         Object token = new Object();
@@ -144,6 +222,7 @@ public class MediaControlsWidget {
         artLoaderThread.execute(() -> {
             Bitmap bitmap = metadata.getBitmap(MediaMetadata.METADATA_KEY_ART);
             if (bitmap == null) bitmap = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
+            if (bitmap == null) return null;
             int imageSize = (int) dpToPx(context, 48);
             return Bitmap.createScaledBitmap(bitmap, imageSize, imageSize, true);
         }, bitmap -> {
@@ -157,12 +236,16 @@ public class MediaControlsWidget {
         SessionWrapper activeSession = getActiveSession();
         if (activeSession == null) {
             updateMetadata(null);
-            hide();
+            showEmptyState();
             return;
+        }
+        String pkg = activeSession.getController().getPackageName();
+        if (pkg != null && !pkg.isEmpty()) {
+            mediaPrefs.edit().putString(KEY_SELECTED_MUSIC_PKG, pkg).apply();
         }
         updatePlaybackState(activeSession);
         updateMetadata(activeSession);
-        show();
+        showActiveState();
     }
 
     private void onActiveMediaSessionsChanged(@Nullable List<MediaController> mediaControllers) {
@@ -228,8 +311,36 @@ public class MediaControlsWidget {
     }
 
     private void openNowPlayingApp() {
-        getActiveMediaApp()
-                .ifPresent(taskManager::dynamicOpen);
+        Optional<AppRecord> app = getActiveMediaApp();
+        if (app.isPresent()) {
+            View rootWin = root.getRootView(); View cf = rootWin.findViewById(R.id.content_frame); if (cf != null) cf.setVisibility(View.VISIBLE); setLauncherVisible(false); taskManager.dynamicOpen(app.get());
+        } else {
+            openSelectedMusicApp();
+        }
+    }
+
+    private void openSelectedMusicApp() {
+        Optional<PackageService.ServiceBinder> binderOpt = getPackageBinder.get();
+        if (binderOpt.isEmpty()) return;
+        PackageService.ServiceBinder binder = binderOpt.get();
+
+        String savedPkg = mediaPrefs.getString(KEY_SELECTED_MUSIC_PKG, null);
+        if (savedPkg != null) {
+            AppRecord savedApp = binder.getApp(savedPkg);
+            if (savedApp != null) {
+                View rootWin = root.getRootView(); View cf = rootWin.findViewById(R.id.content_frame); if (cf != null) cf.setVisibility(View.VISIBLE); setLauncherVisible(false); taskManager.dynamicOpen(savedApp);
+                return;
+            }
+        }
+
+        for (String pkg : FALLBACK_MUSIC_PACKAGES) {
+            AppRecord app = binder.getApp(pkg);
+            if (app != null) {
+                mediaPrefs.edit().putString(KEY_SELECTED_MUSIC_PKG, pkg).apply();
+                View rootWin = root.getRootView(); View cf = rootWin.findViewById(R.id.content_frame); if (cf != null) cf.setVisibility(View.VISIBLE); setLauncherVisible(false); taskManager.dynamicOpen(app);
+                return;
+            }
+        }
     }
 
     private class SessionWrapper extends MediaController.Callback {
@@ -244,7 +355,16 @@ public class MediaControlsWidget {
             controller.registerCallback(this, handler);
         }
 
-        public void destroy() {
+        public void skipNextFromSwipe() {
+        SessionWrapper session = getActiveSession();
+        if (session != null) session.skipNext();
+    }
+
+    public void skipPrevFromSwipe() {
+        SessionWrapper session = getActiveSession();
+        if (session != null) session.skipPrev();
+    }
+    public void destroy() {
             controller.unregisterCallback(this);
         }
 
@@ -359,7 +479,6 @@ public class MediaControlsWidget {
             boolean playingTransition = isPlaying() && !wasPlaying;
             boolean playingInactive = isPlaying() && activeSession != null && !activeSession.isPlaying();
             if (activeSession != this && (playingInactive || playingTransition)) {
-                // this happens due to race conditions in the media session callback api
                 if (playingInactive) Log.d(TAG, "non-active session is playing while active session isn't");
                 if (playingTransition) Log.d(TAG, "non-active session just started playing");
                 promoteSessionToActive(this);

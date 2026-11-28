@@ -104,7 +104,7 @@ public class AppDock implements ProjectionTaskManager.Listener {
         }
 
         View touchTarget = itemView.findViewById(R.id.touch_target);
-        touchTarget.setOnClickListener(v -> {
+        touchTarget.setOnClickListener(v -> { View rootWin = rootView.getRootView(); View cf = rootWin.findViewById(R.id.content_frame); if (cf != null) cf.setVisibility(View.VISIBLE); View mc = rootWin.findViewById(R.id.media_controls); if (mc != null) mc.setVisibility(View.GONE);
             if (task == taskManager.getActiveTask()) {
                 if (!taskManager.requestContentFocus())
                     task.toggleSplash();

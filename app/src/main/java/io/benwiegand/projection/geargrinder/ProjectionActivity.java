@@ -8,6 +8,16 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.os.Binder;
 import android.os.Build;
+import android.widget.ImageView;
+import android.widget.TextView;
+import io.benwiegand.projection.geargrinder.channel.NavigationBridge;
+import android.view.MotionEvent;
+import android.view.ViewGroup;
+import android.view.animation.OvershootInterpolator;
+import android.widget.ImageButton;
+import android.content.pm.ActivityInfo;
+import com.example.liquidglass.LiquidGlassView;
+import android.media.AudioManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
@@ -50,6 +60,8 @@ import io.benwiegand.projection.geargrinder.settings.SettingsManager;
 import io.benwiegand.projection.libprivd.IPrivd;
 
 public class ProjectionActivity extends AppCompatActivity implements MakeshiftBindCallback, IPCConnectionListener, GeargrinderServiceConnector.ConnectionListener, AppDock.Listener, AppLauncherListener, ProjectionTaskManager.Listener {
+    public static final String EXTRA_PREVIEW_MODE = "io.benwiegand.projection.geargrinder.PREVIEW_MODE";
+    private boolean previewMode = false;
     private static final String TAG = ProjectionActivity.class.getSimpleName();
     private static final String HOMESCREEN_URL = "https://appassets.androidplatform.net/assets/homescreen/index.html";
 
@@ -77,6 +89,8 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        previewMode = getIntent() != null && getIntent().getBooleanExtra(EXTRA_PREVIEW_MODE, false);
+        if (previewMode) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         Log.d(TAG, "onCreate");
         setContentView(R.layout.activity_projection);
 
@@ -95,15 +109,33 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
 
         findViewById(R.id.soft_back_button).setOnClickListener(v -> getOnBackPressedDispatcher().onBackPressed());
 
+        AudioManager volumeAudioManager = getSystemService(AudioManager.class);
+        View volDown = findViewById(R.id.volume_down_button);
+        if (volDown != null && volumeAudioManager != null) {
+            volDown.setOnClickListener(v -> volumeAudioManager.adjustStreamVolume(
+                    AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI));
+        }
+        View volMute = findViewById(R.id.volume_mute_button);
+        if (volMute != null && volumeAudioManager != null) {
+            volMute.setOnClickListener(v -> volumeAudioManager.adjustStreamVolume(
+                    AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, AudioManager.FLAG_SHOW_UI));
+        }
+        View volUp = findViewById(R.id.volume_up_button);
+        if (volUp != null && volumeAudioManager != null) {
+            volUp.setOnClickListener(v -> volumeAudioManager.adjustStreamVolume(
+                    AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI));
+        }
+
         setupHomeScreenWebView();
 
         settingsManager = new SettingsManager(this);
 
         // screen lock
-        findViewById(R.id.projection_root).setVisibility(View.GONE);
+        findViewById(R.id.projection_root).setVisibility(previewMode ? View.VISIBLE : View.GONE);
         keyguardModal = new ProjectionModal(findViewById(R.id.root), true)
                 .setTitle(R.string.keyguard_modal_title)
                 .setMessage(R.string.keyguard_modal_instructions);
+        if (previewMode) keyguardModal.close();
 
         // binds
         connector = new GeargrinderServiceConnector(TAG, this, this);
@@ -122,6 +154,7 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
         phoneCallDisplay = new PhoneCallDisplay(this, findViewById(R.id.popup_incoming_call_overlay));
 
         taskManager.registerListener(this);
+        setupLiquidGlassAndHomeButton();
 
         // bind
         makeshiftBind = new MakeshiftBind(this, new ComponentName(this, ProjectionActivity.class), this);
@@ -139,11 +172,268 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
                     if (task.injectBackButton()) return;
                 }
 
+                if (previewMode) { finish(); return; }
                 Log.v(TAG, "back button consumed");
             }
         });
     }
 
+    private boolean isHomescreenFocused = true;
+    private boolean wheelsMoving = false;
+    private NavigationBridge.NavUpdate latestNavUpdate = null;
+
+    private final NavigationBridge.Listener navHudListener = new NavigationBridge.Listener() {
+        @Override
+        public void onNavigationUpdate(NavigationBridge.NavUpdate update) {
+            runOnUiThread(() -> updateTopRightNavHud(update));
+        }
+
+        @Override
+        public void onNavigationEnded() {
+            runOnUiThread(() -> {
+                latestNavUpdate = null;
+                View card = findViewById(R.id.nav_hud_card);
+                if (card != null) card.setVisibility(View.GONE);
+                View centerArrow = findViewById(R.id.homescreen_center_turn_arrow);
+                if (centerArrow != null) centerArrow.setVisibility(View.GONE);
+            });
+        }
+    };
+
+    private void updateTopRightNavHud(NavigationBridge.NavUpdate update) {
+        latestNavUpdate = update;
+        View card = findViewById(R.id.nav_hud_card);
+        ImageView centerArrow = findViewById(R.id.homescreen_center_turn_arrow);
+        if (card == null || update == null) {
+            if (centerArrow != null) centerArrow.setVisibility(View.GONE);
+            return;
+        }
+
+        ImageView boxArrow = card.findViewById(R.id.nav_hud_arrow);
+        TextView distView = card.findViewById(R.id.nav_hud_distance);
+        TextView instrView = card.findViewById(R.id.nav_hud_instruction);
+        TextView subView = card.findViewById(R.id.nav_hud_subtext);
+
+        boolean hasTurn = (update.turnSide() == 1 || update.turnSide() == 2);
+        float scaleX = (update.turnSide() == 2) ? -1f : 1f;
+
+        if (hasTurn && isHomescreenFocused) {
+            // Homescreen focused: show big glowing arrow at top-center of car, hide from top-right box
+            if (centerArrow != null) {
+                centerArrow.setScaleX(scaleX);
+                centerArrow.setVisibility(View.VISIBLE);
+            }
+            if (boxArrow != null) {
+                boxArrow.setVisibility(View.GONE);
+            }
+        } else if (hasTurn) {
+            // App focused: hide top-center arrow, show inside top-right box
+            if (centerArrow != null) {
+                centerArrow.setVisibility(View.GONE);
+            }
+            if (boxArrow != null) {
+                boxArrow.setScaleX(scaleX);
+                boxArrow.setVisibility(View.VISIBLE);
+            }
+        } else {
+            if (centerArrow != null) centerArrow.setVisibility(View.GONE);
+            if (boxArrow != null) boxArrow.setVisibility(View.GONE);
+        }
+
+        if (distView != null) {
+            if (update.distanceMeters() > 0 && update.displayDistanceText() != null) {
+                String unitStr = switch (update.displayDistanceUnit()) {
+                    case 2, 3 -> "km";
+                    case 4, 5 -> "mi";
+                    case 6 -> "ft";
+                    case 7 -> "yd";
+                    default -> "m";
+                };
+                distView.setText(update.displayDistanceText() + " " + unitStr);
+                distView.setVisibility(View.VISIBLE);
+            } else {
+                distView.setVisibility(View.GONE);
+            }
+        }
+
+        if (instrView != null) {
+            String text = (update.instructionText() != null && !update.instructionText().isEmpty())
+                    ? update.instructionText()
+                    : update.roadName();
+            instrView.setText(text != null ? text : "");
+        }
+
+        if (subView != null) {
+            String sub = update.subText();
+            if (sub != null && !sub.isEmpty()) {
+                subView.setText(sub);
+                subView.setVisibility(View.VISIBLE);
+            } else {
+                subView.setVisibility(View.GONE);
+            }
+        }
+
+        card.setVisibility(View.VISIBLE);
+    }
+    private void setupLiquidGlassAndHomeButton() {
+        NavigationBridge.addListener(navHudListener);
+        View backdrop = findViewById(R.id.homescreen_backdrop);
+        int[] glassIds = new int[] {
+                R.id.media_controls,
+                R.id.volume_glass_pill,
+                R.id.dock_glass_pill,
+                R.id.wheel_toggle_glass,
+                R.id.nav_hud_card,
+                R.id.app_drawer_glass
+        };
+        for (int id : glassIds) {
+            View v = findViewById(id);
+            if (v instanceof LiquidGlassView glass) {
+                if (backdrop != null) glass.setBackdropSource(backdrop);
+                glass.setEnableDynamicBackground(true);
+                glass.setEnablePressEffect(true);
+                glass.setPressScale(1.06f);
+                glass.setElasticity(0.32f);
+                glass.setCollectFrameStats(false);
+                glass.setEnableSensorHighlight(false);
+                glass.setClipChildren(false);
+                glass.setClipToPadding(false);
+                forwardTouchesToGlass(glass, glass);
+            }
+        }
+
+        View homeBtn = findViewById(R.id.home_button);
+        if (homeBtn != null) {
+            homeBtn.setOnClickListener(v -> goToLauncherHome());
+        }
+
+        ImageButton wheelBtn = findViewById(R.id.wheel_toggle_button);
+        if (wheelBtn != null) {
+            wheelBtn.setOnClickListener(v -> {
+                wheelsMoving = !wheelsMoving;
+                wheelBtn.setAlpha(wheelsMoving ? 1.0f : 0.45f);
+                wheelBtn.setColorFilter(wheelsMoving ? Color.parseColor("#7CE4FF") : Color.WHITE);
+                if (homeScreenWebView != null) {
+                    homeScreenWebView.evaluateJavascript("window.vehicleScene?.setMoving?.(" + wheelsMoving + ")", null);
+                }
+            });
+        }
+    }
+
+    private void forwardTouchesToGlass(View view, LiquidGlassView glass) {
+        boolean isMediaCard = glass.getId() == R.id.media_controls;
+        if (isMediaCard && view == glass) {
+            final float[] downPos = new float[2];
+            final float swipeThreshold = 48f * getResources().getDisplayMetrics().density;
+            glass.setOnTouchListener((v, event) -> {
+                int action = event.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN) {
+                    downPos[0] = event.getRawX();
+                    downPos[1] = event.getRawY();
+                } else if (action == MotionEvent.ACTION_UP) {
+                    float dx = event.getRawX() - downPos[0];
+                    float dy = event.getRawY() - downPos[1];
+                    if (Math.abs(dx) > swipeThreshold && Math.abs(dx) > Math.abs(dy) * 1.3f && mediaControlsWidget != null) {
+                        if (dx > 0) {
+                            mediaControlsWidget.skipPrevFromSwipe();
+                        } else {
+                            mediaControlsWidget.skipNextFromSwipe();
+                        }
+                        return true;
+                    }
+                }
+                return false;
+            });
+        }
+        if (view != glass && (view.isClickable() || view instanceof ImageButton)) {
+            final float[] downPos = new float[2];
+            final float swipeThreshold = 48f * getResources().getDisplayMetrics().density;
+            view.setOnTouchListener((v, event) -> {
+                int[] glassLoc = new int[2];
+                int[] viewLoc = new int[2];
+                glass.getLocationInWindow(glassLoc);
+                v.getLocationInWindow(viewLoc);
+
+                MotionEvent copy = MotionEvent.obtain(event);
+                copy.offsetLocation(viewLoc[0] - glassLoc[0], viewLoc[1] - glassLoc[1]);
+                glass.onTouchEvent(copy);
+                copy.recycle();
+
+                int action = event.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN) {
+                    downPos[0] = event.getRawX();
+                    downPos[1] = event.getRawY();
+                    if (v instanceof ImageButton) {
+                        v.animate().scaleX(1.2f).scaleY(1.2f).setDuration(100).start();
+                    }
+                } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    if (v instanceof ImageButton) {
+                        v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(260)
+                                .setInterpolator(new OvershootInterpolator(2.4f)).start();
+                    }
+                    if (isMediaCard && action == MotionEvent.ACTION_UP && mediaControlsWidget != null) {
+                        float dx = event.getRawX() - downPos[0];
+                        float dy = event.getRawY() - downPos[1];
+                        if (Math.abs(dx) > swipeThreshold && Math.abs(dx) > Math.abs(dy) * 1.3f) {
+                            if (dx > 0) {
+                                mediaControlsWidget.skipPrevFromSwipe();
+                            } else {
+                                mediaControlsWidget.skipNextFromSwipe();
+                            }
+                            return true; // consume swipe so it doesn't also trigger tap-to-open-app
+                        }
+                    }
+                }
+                return false;
+            });
+        }
+        if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                forwardTouchesToGlass(group.getChildAt(i), glass);
+            }
+        }
+    }
+
+    private void setGlassDynamicEnabled(boolean enabled) {
+        int[] ids = new int[] {
+                R.id.media_controls,
+                R.id.volume_glass_pill,
+                R.id.dock_glass_pill,
+                R.id.wheel_toggle_glass
+        };
+        for (int id : ids) {
+            View v = findViewById(id);
+            if (v instanceof LiquidGlassView g) {
+                g.setEnableDynamicBackground(enabled);
+            }
+        }
+    }
+
+    private void goToLauncherHome() {
+        if (notificationDisplay != null) notificationDisplay.closeNotificationDrawer();
+        if (appDrawer != null) appDrawer.close();
+        View contentFrame = findViewById(R.id.content_frame);
+        if (contentFrame != null) contentFrame.setVisibility(View.GONE);
+        View taskbar = findViewById(R.id.bottom_taskbar);
+        if (taskbar != null) taskbar.setBackgroundColor(Color.TRANSPARENT);
+        if (mediaControlsWidget != null) mediaControlsWidget.setLauncherVisible(true);
+        View wheelGlass = findViewById(R.id.wheel_toggle_glass);
+        if (wheelGlass != null) wheelGlass.setVisibility(View.VISIBLE);
+        setGlassDynamicEnabled(true);
+        if (homeScreenWebView != null) { homeScreenWebView.onResume(); homeScreenWebView.evaluateJavascript("window.vehicleScene?.resume?.()", null); }
+    }
+
+    private void showAppContentAndHideMediaCard() {
+        View contentFrame = findViewById(R.id.content_frame);
+        if (contentFrame != null) contentFrame.setVisibility(View.VISIBLE);
+        View taskbar = findViewById(R.id.bottom_taskbar);
+        if (taskbar != null) taskbar.setBackgroundColor(Color.parseColor("#EB000000"));
+        if (mediaControlsWidget != null) mediaControlsWidget.setLauncherVisible(false);
+        View wheelGlass = findViewById(R.id.wheel_toggle_glass);
+        if (wheelGlass != null) wheelGlass.setVisibility(View.GONE);
+        setGlassDynamicEnabled(false);
+        if (homeScreenWebView != null) { homeScreenWebView.evaluateJavascript("window.vehicleScene?.pause?.()", null); homeScreenWebView.onPause(); }
+    }
     @SuppressLint("SetJavaScriptEnabled")
     private void setupHomeScreenWebView() {
         homeScreenWebView = findViewById(R.id.homescreen_webview);
@@ -198,6 +488,7 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
     protected void onDestroy() {
         super.onDestroy();
         Log.d(TAG, "onDestroy");
+        NavigationBridge.removeListener(navHudListener);
 
         if (homeScreenWebView != null) {
             homeScreenWebView.destroy();

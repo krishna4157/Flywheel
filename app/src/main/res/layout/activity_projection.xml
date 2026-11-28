@@ -1,141 +1,267 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/root"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:background="#000000"
+    android:clipChildren="false"
+    android:clipToPadding="false">
 
-    <LinearLayout
+    <FrameLayout
         android:id="@+id/projection_root"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:orientation="vertical"
-        >
+        android:background="#000000"
+        android:clipChildren="false"
+        android:clipToPadding="false">
 
+        <!-- Fullscreen backdrop container so all LiquidGlassViews refract the live 3D VF7 scene -->
         <FrameLayout
+            android:id="@+id/homescreen_backdrop"
             android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            >
+            android:layout_height="match_parent">
 
             <WebView
                 android:id="@+id/homescreen_webview"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:background="#0b0d10"
-                />
-
-            <FrameLayout
-                android:id="@+id/content_frame"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:orientation="horizontal"
-                />
-
-            <include
-                android:id="@+id/app_drawer"
-                layout="@layout/layout_app_drawer"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:visibility="gone"
-                />
-
-            <include
-                android:id="@+id/notification_drawer"
-                layout="@layout/layout_notification_drawer"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:visibility="gone"
-                />
+                android:background="#0b0d10" />
 
         </FrameLayout>
 
-        <LinearLayout
-            android:layout_width="match_parent"
+        <!-- Big neon turn arrow at top-center above the 3D VF7 when homescreen is focused -->
+        <ImageView
+            android:id="@+id/homescreen_center_turn_arrow"
+            android:layout_width="170dp"
+            android:layout_height="116dp"
+            android:layout_gravity="top|center_horizontal"
+            android:layout_marginTop="24dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_hud_turn_left"
+            android:visibility="gone"
+            android:importantForAccessibility="no" />
+
+        <!-- Floating Liquid Glass Media Card: ONLY visible on 3D car launcher screen -->
+        <include
+            android:id="@+id/media_controls"
+            layout="@layout/layout_media_controls_dock_widget"
+            android:layout_width="390dp"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:paddingHorizontal="8dp"
-            android:background="?attr/colorDockBackground"
-            >
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="86dp"
+            android:visibility="visible" />
 
-            <include
-                android:id="@+id/app_dock"
-                layout="@layout/layout_dock"
+        <!-- Open app container sits above the 72dp bottom taskbar so apps aren't covered -->
+        <FrameLayout
+            android:id="@+id/content_frame"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_marginBottom="72dp"
+            android:orientation="horizontal" />
+
+        <!-- Top-Right Navigation HUD Overlay (Left/Right glowing arrow + directions text) -->
+        <include
+            android:id="@+id/nav_hud_card"
+            layout="@layout/layout_nav_hud_overlay"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|end"
+            android:layout_marginTop="16dp"
+            android:layout_marginEnd="18dp"
+            android:visibility="gone" />
+
+        <include
+            android:id="@+id/app_drawer"
+            layout="@layout/layout_app_drawer"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_marginBottom="72dp"
+            android:visibility="gone" />
+
+        <include
+            android:id="@+id/notification_drawer"
+            layout="@layout/layout_notification_drawer"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_marginBottom="72dp"
+            android:visibility="gone" />
+
+        <!-- Transparent Bottom Taskbar over the 3D scene (switches to pure black when an app is open) -->
+        <FrameLayout
+            android:id="@+id/bottom_taskbar"
+            android:layout_width="match_parent"
+            android:layout_height="72dp"
+            android:layout_gravity="bottom"
+            android:paddingHorizontal="18dp"
+            android:background="@android:color/transparent"
+            android:clipChildren="false"
+            android:clipToPadding="false">
+
+            <!-- Left: Clear Liquid Glass Volume Pill [ -  )))  + ] -->
+            <com.example.liquidglass.LiquidGlassView
+                android:id="@+id/volume_glass_pill"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                />
-
-            <include
-                android:id="@+id/media_controls"
-                layout="@layout/layout_media_controls_dock_widget"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:visibility="gone"
-                tools:visibility="visible"
-                />
-
-            <include
-                android:id="@+id/notification_indicator"
-                layout="@layout/layout_notification_indicator_dock_widget"
-                android:layout_width="48dp"
                 android:layout_height="48dp"
-                android:layout_marginStart="8dp"
-                />
-
-            <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_weight="0"
-                android:layout_marginStart="8dp"
-                android:orientation="vertical"
-                android:gravity="end"
-                >
-
-                <TextClock
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    style="?attr/textAppearanceHeadline6"
-                    android:textColor="?attr/colorDockForeground"
-                    />
+                android:layout_gravity="start|center_vertical"
+                app:cornerRadius="24dp"
+                app:glassMaterial="clear"
+                app:refractionHeight="14dp"
+                app:bevelWidth="26dp"
+                app:refractionFalloff="2.0"
+                app:dispersionStrength="0.14"
+                app:sensorHighlight="true"
+                app:adaptiveTint="false"
+                app:glassTint="#1A000000">
 
                 <LinearLayout
+                    android:id="@+id/volume_controls"
                     android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
+                    android:layout_height="match_parent"
                     android:orientation="horizontal"
-                    >
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="8dp"
+                    android:clipChildren="false">
 
-                    <include
-                        android:id="@+id/network_indicators"
-                        layout="@layout/layout_network_indicators"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        />
+                    <ImageButton
+                        android:id="@+id/volume_down_button"
+                        android:layout_width="38dp"
+                        android:layout_height="38dp"
+                        android:src="@drawable/ic_volume_minus"
+                        android:background="@android:color/transparent"
+                        android:contentDescription="Volume down" />
 
-                    <include
-                        android:id="@+id/battery_indicator"
-                        layout="@layout/layout_battery_indicator"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        />
+                    <ImageButton
+                        android:id="@+id/volume_mute_button"
+                        android:layout_width="38dp"
+                        android:layout_height="38dp"
+                        android:src="@drawable/ic_volume_up"
+                        android:background="@android:color/transparent"
+                        android:contentDescription="Toggle mute" />
+
+                    <ImageButton
+                        android:id="@+id/volume_up_button"
+                        android:layout_width="38dp"
+                        android:layout_height="38dp"
+                        android:src="@drawable/ic_volume_plus"
+                        android:background="@android:color/transparent"
+                        android:contentDescription="Volume up" />
 
                 </LinearLayout>
 
-            </LinearLayout>
+            </com.example.liquidglass.LiquidGlassView>
 
-            <ImageButton
-                android:id="@+id/soft_back_button"
+            <!-- Dead Center: Clear Liquid Glass Home + App Launcher + Pinned & Open App Icons -->
+            <com.example.liquidglass.LiquidGlassView
+                android:id="@+id/dock_glass_pill"
+                android:layout_width="wrap_content"
+                android:layout_height="54dp"
+                android:layout_gravity="center"
+                app:cornerRadius="27dp"
+                app:glassMaterial="clear"
+                app:refractionHeight="14dp"
+                app:bevelWidth="26dp"
+                app:refractionFalloff="2.0"
+                app:dispersionStrength="0.14"
+                app:sensorHighlight="true"
+                app:adaptiveTint="false"
+                app:glassTint="#1A000000">
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="12dp"
+                    android:clipChildren="false">
+
+                    <ImageButton
+                        android:id="@+id/home_button"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:padding="10dp"
+                        android:scaleType="centerInside"
+                        android:src="@drawable/ic_home"
+                        android:background="@android:color/transparent"
+                        android:contentDescription="Home" />
+
+                    <include
+                        android:id="@+id/app_dock"
+                        layout="@layout/layout_dock"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" />
+
+                </LinearLayout>
+
+            </com.example.liquidglass.LiquidGlassView>
+
+            <!-- Right: Small Liquid Glass Wheel Rotation Toggle (homescreen only) -->
+            <com.example.liquidglass.LiquidGlassView
+                android:id="@+id/wheel_toggle_glass"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
-                android:layout_marginStart="8dp"
-                android:src="@drawable/soft_back"
-                android:background="@drawable/selectable_item_background_circular"
-                />
+                android:layout_gravity="end|center_vertical"
+                app:cornerRadius="24dp"
+                app:glassMaterial="clear"
+                app:refractionHeight="12dp"
+                app:bevelWidth="22dp"
+                app:refractionFalloff="2.0"
+                app:dispersionStrength="0.14"
+                app:sensorHighlight="false"
+                app:adaptiveTint="false"
+                app:glassTint="#1A000000">
 
-        </LinearLayout>
+                <ImageButton
+                    android:id="@+id/wheel_toggle_button"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:padding="11dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_wheel_spin"
+                    android:alpha="0.45"
+                    android:background="@android:color/transparent"
+                    android:contentDescription="Toggle wheel rotation" />
 
-    </LinearLayout>
+            </com.example.liquidglass.LiquidGlassView>
+
+            <!-- Hidden legacy widgets preserved so ProjectionActivity bindings remain null-safe -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:visibility="gone"
+                android:orientation="horizontal">
+
+                <include
+                    android:id="@+id/notification_indicator"
+                    layout="@layout/layout_notification_indicator_dock_widget"
+                    android:layout_width="1dp"
+                    android:layout_height="1dp" />
+
+                <include
+                    android:id="@+id/network_indicators"
+                    layout="@layout/layout_network_indicators"
+                    android:layout_width="1dp"
+                    android:layout_height="1dp" />
+
+                <include
+                    android:id="@+id/battery_indicator"
+                    layout="@layout/layout_battery_indicator"
+                    android:layout_width="1dp"
+                    android:layout_height="1dp" />
+
+                <ImageButton
+                    android:id="@+id/soft_back_button"
+                    android:layout_width="1dp"
+                    android:layout_height="1dp"
+                    android:src="@drawable/soft_back"
+                    android:contentDescription="Back" />
+
+            </LinearLayout>
+
+        </FrameLayout>
+
+    </FrameLayout>
 
     <LinearLayout
         android:id="@+id/popup_notification_overlay"
@@ -144,22 +270,19 @@
         android:orientation="horizontal"
         android:background="@drawable/popup_top_overlay_background"
         android:alpha="0"
-        android:visibility="gone"
-        >
+        android:visibility="gone">
 
         <Space
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:layout_weight="1"
-            />
+            android:layout_weight="1" />
 
         <FrameLayout
             android:id="@+id/popup_notification_frame"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:layout_marginHorizontal="12dp"
-            />
+            android:layout_marginHorizontal="12dp" />
 
     </LinearLayout>
 
@@ -171,20 +294,16 @@
         android:background="@drawable/popup_right_overlay_background"
         android:alpha="0"
         android:visibility="gone"
-        android:clickable="true"
-        >
+        android:clickable="true">
 
         <FrameLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="right|bottom"
             android:padding="12dp"
-            tools:ignore="RtlHardcoded"
-            >
+            tools:ignore="RtlHardcoded">
 
-            <include
-                layout="@layout/layout_incoming_call_popup"
-                />
+            <include layout="@layout/layout_incoming_call_popup" />
 
         </FrameLayout>
 

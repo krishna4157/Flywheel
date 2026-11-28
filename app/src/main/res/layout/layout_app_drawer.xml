@@ -1,89 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:background="?android:attr/windowBackground"
-    android:clickable="true"
-    android:focusable="false"
-    >
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        >
-
-        <com.google.android.material.tabs.TabLayout
-            android:id="@+id/app_drawer_categories"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            app:tabIndicatorFullWidth="true"
-            style="?attr/tabStyle"
-            android:background="@color/transparent"
-            >
-
-            <com.google.android.material.tabs.TabItem
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/category_car_apps" />
-
-            <com.google.android.material.tabs.TabItem
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/category_navigation_and_audio" />
-
-            <com.google.android.material.tabs.TabItem
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/category_all_apps" />
-
-        </com.google.android.material.tabs.TabLayout>
-
-        <Space
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            />
-
-        <ImageButton
-            android:id="@+id/app_drawer_close_button"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:contentDescription="@string/close_button"
-            android:src="@drawable/small_x"
-            style="?actionButtonStyle"
-            />
-    </LinearLayout>
-
-    <com.google.android.material.divider.MaterialDivider
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        />
-
-    <FrameLayout
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        >
-
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/app_drawer_recycler"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:scrollbars="vertical"
-            android:scrollbarStyle="insideInset"
-            android:fadeScrollbars="false"
-            android:requiresFadingEdge="vertical"
-            android:fadingEdgeLength="12dp"
-            />
-
-        <ProgressBar
-            android:id="@+id/app_drawer_loading_indicator"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="center"
-            />
-
-    </FrameLayout>
-</LinearLayout>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto" android:layout_width="match_parent" android:layout_height="match_parent" android:padding="18dp" android:background="#33000000" android:clickable="true" android:focusable="true" android:clipChildren="false" android:clipToPadding="false">
+    <com.example.liquidglass.LiquidGlassView android:id="@+id/app_drawer_glass" android:layout_width="match_parent" android:layout_height="match_parent" app:cornerRadius="28dp" app:glassMaterial="clear" app:refractionHeight="14dp" app:bevelWidth="26dp" app:refractionFalloff="2.0" app:dispersionStrength="0.14" app:sensorHighlight="true" app:adaptiveTint="false" app:glassTint="#59000000">
+        <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="@android:color/transparent" android:clickable="true" android:focusable="false">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                <com.google.android.material.tabs.TabLayout android:id="@+id/app_drawer_categories" android:layout_width="wrap_content" android:layout_height="wrap_content" app:tabIndicatorFullWidth="true" style="?attr/tabStyle" android:background="@color/transparent">
+                    <com.google.android.material.tabs.TabItem android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/category_car_apps" />
+                    <com.google.android.material.tabs.TabItem android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/category_navigation_and_audio" />
+                    <com.google.android.material.tabs.TabItem android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/category_all_apps" />
+                </com.google.android.material.tabs.TabLayout>
+                <Space android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" />
+                <ImageButton android:id="@+id/app_drawer_close_button" android:layout_width="48dp" android:layout_height="48dp" android:contentDescription="@string/close_button" android:src="@drawable/small_x" style="?actionButtonStyle" />
+            </LinearLayout>
+            <com.google.android.material.divider.MaterialDivider android:layout_width="match_parent" android:layout_height="wrap_content" />
+            <FrameLayout android:layout_width="match_parent" android:layout_height="match_parent">
+                <androidx.recyclerview.widget.RecyclerView android:id="@+id/app_drawer_recycler" android:layout_width="match_parent" android:layout_height="match_parent" android:scrollbars="vertical" android:scrollbarStyle="insideInset" android:fadeScrollbars="false" android:requiresFadingEdge="vertical" android:fadingEdgeLength="12dp" />
+                <ProgressBar android:id="@+id/app_drawer_loading_indicator" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center" />
+            </FrameLayout>
+        </LinearLayout>
+    </com.example.liquidglass.LiquidGlassView>
+</FrameLayout>

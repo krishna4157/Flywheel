@@ -30,6 +30,7 @@ import io.benwiegand.projection.geargrinder.proto.data.readable.PingRequest;
 import io.benwiegand.projection.geargrinder.proto.data.readable.av.AudioChannelMeta;
 import io.benwiegand.projection.geargrinder.proto.data.readable.ChannelMeta;
 import io.benwiegand.projection.geargrinder.proto.data.readable.input.InputChannelMeta;
+import io.benwiegand.projection.geargrinder.proto.data.readable.nav.NavigationChannelMeta;
 import io.benwiegand.projection.geargrinder.proto.data.readable.sensor.SensorChannelMeta;
 import io.benwiegand.projection.geargrinder.proto.data.writable.AudioFocusRequest;
 import io.benwiegand.projection.geargrinder.proto.data.writable.PingResponse;
@@ -67,6 +68,7 @@ public class ControlChannel implements MessageListener, ProjectionService.Listen
     private AudioChannel speechAudioChannel = null;
     private InputChannel inputChannel = null;
     private SensorChannel sensorChannel = null;
+    private NavigationStatusChannel navigationStatusChannel = null;
 
     public ControlChannel(Context context, MessageBroker mb, TLSService tlsService, ControlListener controlListener, SettingsManager settingsManager, ConnectionService.ServiceBinder connectionServiceBinder) {
         this.context = context;
@@ -86,6 +88,7 @@ public class ControlChannel implements MessageListener, ProjectionService.Listen
         if (speechAudioChannel != null) speechAudioChannel.destroy();
         if (inputChannel != null) inputChannel.destroy();
         if (sensorChannel != null) sensorChannel.destroy();
+        if (navigationStatusChannel != null) navigationStatusChannel.destroy();
         if (privdAudioService != null) privdAudioService.destroy();
     }
 
@@ -112,10 +115,17 @@ public class ControlChannel implements MessageListener, ProjectionService.Listen
                     yield null;
                 }
 
-                LocalAudioRecordCapture.MediaProjectionProvider captureProvider = new LocalAudioRecordCapture.MediaProjectionProvider(context, mb::connectionError);
+                LocalAudioRecordCapture.MediaProjectionProvider captureProvider;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    captureProvider = new LocalAudioRecordCapture.MediaProjectionProvider(context, mb::connectionError);
+                } else {
+                    captureProvider = null;
+                }
                 connectionServiceBinder.requestMediaProjection(mediaProjection -> {
                     if (!mb.isAlive()) return;
-                    captureProvider.setMediaProjection(mediaProjection);
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        captureProvider.setMediaProjection(mediaProjection);
+                    }
                 });
 
                 yield captureProvider;
@@ -225,11 +235,28 @@ public class ControlChannel implements MessageListener, ProjectionService.Listen
                 sensorChannel = new SensorChannel(mb, scm);
                 sensorChannel.openChannel();
             }
+            case NavigationChannelMeta ncm -> {
+                if (navigationStatusChannel != null) {
+                    Log.w(TAG, "multiple navigation channels!");
+                    continue;
+                }
+
+                Log.d(TAG, "init navigation channel: " + ncm);
+                navigationStatusChannel = new NavigationStatusChannel(mb, ncm, this::sendNavigationFocusRequest);
+                navigationStatusChannel.openChannel();
+            }
             case null -> Log.w(TAG, "not initializing channel with unparsed metadata");
             default -> Log.e(TAG, "not initializing channel with unhandled metadata: " + channelMeta, new AssertionError());
         }
 
         Log.i(TAG, "done initializing channels");
+    }
+
+    private void sendNavigationFocusRequest(int focusType) {
+        if (!mb.isAlive()) return;
+        byte[] payload = new byte[] { 0x08, (byte) focusType }; // field 1 = focusType
+        Log.d(TAG, "sending NavigationFocusRequest type=" + focusType);
+        mb.sendMessage(encryptedParams, 13, payload);
     }
 
     @Override
@@ -352,6 +379,10 @@ public class ControlChannel implements MessageListener, ProjectionService.Listen
             case CMD_AUDIO_FOCUS_RESPONSE -> {
                 AudioFocusResponse response = AudioFocusResponse.parse(buffer, payloadOffset + COMMAND_ID_LENGTH, payloadLength - COMMAND_ID_LENGTH);
                 Log.d(TAG, "audio focus response: " + response);
+            }
+
+            case 14 -> {
+                Log.d(TAG, "navigation focus response: " + hexDump(buffer, payloadOffset, payloadLength));
             }
 
             default -> {

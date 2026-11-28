@@ -1,4 +1,6 @@
 package io.benwiegand.projection.geargrinder;
+import io.benwiegand.projection.geargrinder.util.DebugLogRecorder;
+import android.widget.Toast;
 
 import static io.benwiegand.projection.geargrinder.settings.SettingsManager.LIABILITY_AGREEMENT_VERSION_CURRENT;
 import static io.benwiegand.projection.geargrinder.settings.SettingsManager.SETUP_VERSION_CURRENT;
@@ -25,6 +27,27 @@ import io.benwiegand.projection.geargrinder.permission.PermissionRequirements;
 import io.benwiegand.projection.geargrinder.settings.SettingsManager;
 
 public class MainActivity extends AppCompatActivity {
+    private static final int MENU_TOGGLE_LOGGING_ID = 9002;
+
+    private void toggleDebugLogging() {
+        if (!DebugLogRecorder.isRecording()) {
+            String name = DebugLogRecorder.start(this);
+            Toast.makeText(this, "Logging started (" + name + ")", Toast.LENGTH_SHORT).show();
+        } else {
+            String savedPath = DebugLogRecorder.stopAndSave(this);
+            Toast.makeText(this, savedPath != null
+                    ? "Log saved to " + savedPath
+                    : "Failed to save log", Toast.LENGTH_LONG).show();
+        }
+        invalidateOptionsMenu();
+    }
+    private static final int MENU_SHOW_LAUNCHER_ID = 9001;
+
+    private void openLauncherPreview() {
+        Intent intent = new Intent(this, ProjectionActivity.class);
+        intent.putExtra(ProjectionActivity.EXTRA_PREVIEW_MODE, true);
+        startActivity(intent);
+    }
     private static final String TAG = MainActivity.class.getSimpleName();
 
     private SettingsManager settingsManager;
@@ -72,12 +95,16 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
+        menu.add(Menu.NONE, MENU_TOGGLE_LOGGING_ID, Menu.NONE, DebugLogRecorder.isRecording() ? "Stop Logging" : "Start Logging").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
+        menu.add(Menu.NONE, MENU_SHOW_LAUNCHER_ID, Menu.NONE, "Show Launcher").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
         getMenuInflater().inflate(R.menu.menu_main, menu);
         return super.onCreateOptionsMenu(menu);
     }
 
     @Override
     public boolean onOptionsItemSelected(@NonNull MenuItem item) {
+        if (item.getItemId() == MENU_TOGGLE_LOGGING_ID) { toggleDebugLogging(); return true; }
+        if (item.getItemId() == MENU_SHOW_LAUNCHER_ID) { openLauncherPreview(); return true; }
         Map<Integer, Runnable> actionMap = Map.of(
                 R.id.manage_permissions_button, () ->
                         startActivity(new Intent(this, PermissionGrantActivity.class)),

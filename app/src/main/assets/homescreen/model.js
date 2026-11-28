@@ -200,8 +200,8 @@ export class VehicleScene {
     this.camera = new THREE.PerspectiveCamera(32, 1, 0.05, 100);
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
     const isMobile = window.innerWidth < 900;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, isMobile ? 1.5 : 2));
-    // this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(1);
+    // this.renderer.setPixelRatio(1);
     this.renderer.setClearColor(0x060709, 1);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -961,7 +961,7 @@ export class VehicleScene {
       const wheelSpin = delta * 10;
       ['wheelFrontLeft', 'wheelFrontRight', 'wheelRearLeft', 'wheelRearRight'].forEach(wheel => {
         if (this.parts[wheel]) {
-          this.parts[wheel].rotation.x += wheelSpin;
+          this.parts[wheel].rotation.x += ((wheelSpin) * 0.4);
           if (this.reflectionParts[wheel]) {
             this.reflectionParts[wheel].rotation.x = this.parts[wheel].rotation.x;
           }

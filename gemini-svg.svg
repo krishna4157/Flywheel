@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" width="1200" height="300">
+  <defs>
+    <filter id="neonGlow" x="-20%" y="-40%" width="140%" height="180%">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="16" result="blurWide" />
+      <feColorMatrix in="blurWide" type="matrix" values="0 0 0 0 0.0
+                0 0 0 0 0.45
+                0 0 0 0 1.0
+                0 0 0 0.85 0" result="blueOuter" />
+      <feGaussianBlur in="SourceGraphic" stdDeviation="6" result="blurMed" />
+      <feColorMatrix in="blurMed" type="matrix" values="0 0 0 0 0.05
+                0 0 0 0 0.72
+                0 0 0 0 1.0
+                0 0 0 1.0 0" result="cyanMid" />
+      <feGaussianBlur in="SourceGraphic" stdDeviation="2" result="blurTight" />
+      <feMerge>
+        <feMergeNode in="blueOuter" />
+        <feMergeNode in="cyanMid" />
+        <feMergeNode in="blurTight" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+
+    <linearGradient id="tailFade" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0088ff" stop-opacity="0" />
+      <stop offset="18%" stop-color="#22b8ff" stop-opacity="0.85" />
+      <stop offset="35%" stop-color="#7ce4ff" stop-opacity="1" />
+      <stop offset="97%" stop-color="#7ce4ff" stop-opacity="1" />
+      <stop offset="100%" stop-color="#0099ff" stop-opacity="0" />
+    </linearGradient>
+
+    <linearGradient id="coreFade" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0" />
+      <stop offset="22%" stop-color="#d6f6ff" stop-opacity="0.7" />
+      <stop offset="36%" stop-color="#e8fbff" stop-opacity="1" />
+      <stop offset="96%" stop-color="#e8fbff" stop-opacity="1" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+    </linearGradient>
+  </defs>
+
+  <path d="M 30 215 L 430 215 L 492 150 L 430 85 L 476 85 L 538 150 L 476 215 L 496 215 L 558 150 L 496 85 L 542 85 L 604 150 L 542 215 L 1170 215" fill="none" stroke="url(#tailFade)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" filter="url(#neonGlow)" />
+
+  <path d="M 30 215 L 430 215 L 492 150 L 430 85 L 476 85 L 538 150 L 476 215 L 496 215 L 558 150 L 496 85 L 542 85 L 604 150 L 542 215 L 1170 215" fill="none" stroke="url(#coreFade)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+</svg>
