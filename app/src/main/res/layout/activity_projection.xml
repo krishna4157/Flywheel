@@ -43,6 +43,15 @@
             android:visibility="gone"
             android:importantForAccessibility="no" />
 
+        <!-- Floating Liquid Glass Floor Focus Light Color Picker Panel -->
+        <include
+            android:id="@+id/floor_color_panel"
+            layout="@layout/layout_floor_color_picker"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:visibility="gone" />
+
         <!-- Floating Liquid Glass Media Card: ONLY visible on 3D car launcher screen -->
         <include
             android:id="@+id/media_controls"
@@ -193,6 +202,36 @@
                         android:layout_height="wrap_content" />
 
                 </LinearLayout>
+
+            </com.example.liquidglass.LiquidGlassView>
+
+            <!-- Right: Small Liquid Glass Floor Focus Light Color Button (next to wheel toggle) -->
+            <com.example.liquidglass.LiquidGlassView
+                android:id="@+id/floor_color_glass"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_gravity="end|center_vertical"
+                android:layout_marginEnd="58dp"
+                app:cornerRadius="24dp"
+                app:glassMaterial="clear"
+                app:refractionHeight="12dp"
+                app:bevelWidth="22dp"
+                app:refractionFalloff="2.0"
+                app:dispersionStrength="0.14"
+                app:sensorHighlight="false"
+                app:adaptiveTint="false"
+                app:glassTint="#1A000000">
+
+                <ImageButton
+                    android:id="@+id/floor_color_button"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:padding="11dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_floor_light_color"
+                    android:alpha="0.85"
+                    android:background="@android:color/transparent"
+                    android:contentDescription="Change floor focus light color" />
 
             </com.example.liquidglass.LiquidGlassView>
 

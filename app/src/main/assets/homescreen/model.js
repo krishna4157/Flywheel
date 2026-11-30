@@ -79,7 +79,7 @@ const studioBeamFragmentShader = `
     float along = smoothstep(0.0, 0.06, vProgress) * pow(1.0 - smoothstep(0.55, 1.0, vProgress), 1.4);
     float floorFade = smoothstep(-0.02, 0.5, vWorldPos.y);
     float a = edge * along * floorFade * uOpacity;
-    gl_FragColor = vec4(mix(vec3(1.0), uColor, 0.35), a);
+    gl_FragColor = vec4(mix(vec3(1.0), uColor, 0.85), a);
   }
 `;
 
@@ -101,10 +101,7 @@ const roadNoiseGLSL = `
     return fract(p.x * p.y);
   }
   float rNoise(vec2 p) {
-    vec2 i = floor(p), f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(rHash(i), rHash(i + vec2(1.0, 0.0)), f.x),
-               mix(rHash(i + vec2(0.0, 1.0)), rHash(i + vec2(1.0, 1.0)), f.x), f.y);
+    return 0.5;
   }
   // returns x = surface variation (0..1), y = unused
   // Uniform matte surface: very soft cloudy mottle + fine grain, no lines or streaks
@@ -123,6 +120,9 @@ const roadNoiseGLSL = `
 const floorFragmentShader = `
   ${roadNoiseGLSL}
   uniform vec3 uPaintColor;
+  uniform vec3 uPoolColor;
+  uniform vec3 uPrevPoolColor;
+  uniform float uWaveProgress;
   uniform float uLightsOn;
   varying vec3 vWorldPos;
 
@@ -138,38 +138,40 @@ const floorFragmentShader = `
 
     vec3 bg = vec3(0.014, 0.016, 0.021);            // near-black glossy floor
     vec3 floorColor = bg;
-    floorColor += vec3(0.105, 0.110, 0.125) * pool;  // soft grey pool
-    floorColor += vec3(0.150, 0.150, 0.165) * core;  // brighter hotspot under the key light
+    float wf = uWaveProgress * 1.6;
+    vec3 wavePoolCol = mix(uPrevPoolColor, uPoolColor, 1.0 - smoothstep(wf - 0.40, wf, r));
+    floorColor += wavePoolCol * 0.16 * pool;  // tinted studio pool
+    floorColor += mix(vec3(0.150, 0.150, 0.165), wavePoolCol * 0.24, 0.65) * core;  // tinted hotspot
 
     // Paint-coloured bounce glow on the floor, to the right/behind the car (like the reference)
     vec2 g = vec2((p.x - 2.6) / 3.2, (p.y + 1.0) / 2.0);
-    floorColor += uPaintColor * exp(-dot(g, g) * 1.15) * 0.30;
+    // removed static paint bounce glow on floor
     // Thin red streak at the far right horizon
     float u = dot(p, vec2(0.75, -0.62));
     float v = dot(p, vec2(0.62, 0.75));
     float sv = (v + 4.6) / 0.85;
     float su = (u - 4.5) / 3.2;
     float streak = exp(-sv * sv) * smoothstep(1.0, 3.0, u) * exp(-su * su);
-    floorColor += uPaintColor * streak * 1.1;
+    // removed static red horizon streak on floor
 
     // Taillight glow behind the car
     float rearDist = length(vec2(p.x / 2.4, (p.y + 2.6) / 1.6));
-    floorColor += vec3(0.75, 0.07, 0.10) * exp(-rearDist * rearDist * 1.2) * mix(0.10, 0.40, uLightsOn);
+    // removed static rear red floor glow
 
     // Headlight pool in front of the car when lights are ON
     float frontDist = length(vec2(p.x / 2.6, (p.y - 4.2) / 3.2));
     floorColor += vec3(0.72, 0.84, 1.0) * exp(-frontDist * frontDist * 0.9) * (0.38 * uLightsOn);
 
     vec2 rt = roadTexture(p);
-    floorColor *= 0.75 + 0.5 * rt.x;
+    floorColor *= 1.0;
 
     // Hard road surface: only a faint, grain-broken reflection
     // (old glossy mirror floor note:) reflection is crisp right next to the car and fades with distance
     vec2 off = max(abs(p) - vec2(0.95, 2.15), 0.0);
     float distFromCar = length(off);
-    float alpha = mix(0.90, 0.99, smoothstep(0.0, 1.8, distFromCar));
-    alpha = clamp(alpha + (rt.x - 0.5) * 0.10 - rt.y * 0.05, 0.0, 1.0);
-    alpha = mix(alpha, 1.0, smoothstep(0.75, 1.3, r));
+    // Rich glossy showroom reflection: crisp near the car (58% reflection), smooth fade outward
+    float alpha = mix(0.42, 0.86, smoothstep(0.0, 2.8, distFromCar));
+    alpha = mix(alpha, 1.0, smoothstep(0.95, 1.65, r));
 
     gl_FragColor = vec4(floorColor, alpha);
   }
@@ -200,8 +202,8 @@ export class VehicleScene {
     this.camera = new THREE.PerspectiveCamera(32, 1, 0.05, 100);
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
     const isMobile = window.innerWidth < 900;
-    this.renderer.setPixelRatio(1);
-    // this.renderer.setPixelRatio(1);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    // this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.setClearColor(0x060709, 1);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -290,6 +292,73 @@ export class VehicleScene {
     this.floorUniforms = {
       uPaintColor: { value: new THREE.Color(PAINTS.red) },
       uLightsOn: { value: 0.0 },
+      uPoolColor: { value: new THREE.Color('#b39598') },
+      uPrevPoolColor: { value: new THREE.Color('#b39598') },
+      uWaveProgress: { value: 1.0 },
+    };
+    window.__vf7Scene = this.scene; window.__vf7FloorUniforms = this.floorUniforms;
+    window.setFloorLightColor = (hex) => {
+      const fu = window.__vf7FloorUniforms;
+      if (!fu || !fu.uPoolColor) return;
+      const targetHex = String(hex || '#b39598');
+      const targetColor = new THREE.Color(targetHex);
+      if (window.__vf7TargetHex === targetHex) return;
+      window.__vf7TargetHex = targetHex;
+
+      const isOff = targetHex.toLowerCase() === '#000000';
+      if (window.__vf7WaveRaf) cancelAnimationFrame(window.__vf7WaveRaf);
+
+      // Start smoothly from the exact currently rendered color (never snaps mid-fade)
+      const currentCol = window.__vf7LiveColor
+        ? window.__vf7LiveColor.clone()
+        : fu.uPoolColor.value.clone();
+
+      if (fu.uPrevPoolColor) fu.uPrevPoolColor.value.copy(currentCol);
+      fu.uPoolColor.value.copy(targetColor);
+      if (fu.uWaveProgress) fu.uWaveProgress.value = 0.0;
+
+      const startRayColor = (window.__vf7StudioRayUniforms && window.__vf7StudioRayUniforms.uColor)
+        ? window.__vf7StudioRayUniforms.uColor.value.clone()
+        : currentCol.clone();
+
+      const startTs = performance.now();
+      const durationMs = 1400;
+
+      const stepWave = (now) => {
+        const raw = Math.min(1.0, (now - startTs) / durationMs);
+        // Silky S-curve (ease-in-out cubic)
+        const eased = raw < 0.5
+          ? 4.0 * raw * raw * raw
+          : 1.0 - Math.pow(-2.0 * raw + 2.0, 3.0) / 2.0;
+
+        if (fu.uWaveProgress) fu.uWaveProgress.value = eased;
+
+        const liveCol = currentCol.clone().lerp(targetColor, eased);
+        window.__vf7LiveColor = liveCol;
+
+        const lerpedRay = startRayColor.clone().lerp(targetColor, eased);
+        if (window.__vf7StudioRayUniforms && window.__vf7StudioRayUniforms.uColor) {
+          window.__vf7StudioRayUniforms.uColor.value.copy(lerpedRay);
+        }
+        if (window.__vf7Scene) {
+          window.__vf7Scene.traverse((obj) => {
+            if (obj.isMesh && obj.material && obj.material.fragmentShader === studioBeamFragmentShader) {
+              obj.visible = !(isOff && raw >= 0.98);
+              if (obj.material.uniforms && obj.material.uniforms.uColor) {
+                obj.material.uniforms.uColor.value.copy(lerpedRay);
+              }
+            }
+          });
+        }
+
+        if (raw < 1.0) {
+          window.__vf7WaveRaf = requestAnimationFrame(stepWave);
+        } else {
+          window.__vf7WaveRaf = null;
+        }
+      };
+
+      window.__vf7WaveRaf = requestAnimationFrame(stepWave);
     };
 
     const floorGeom = new THREE.PlaneGeometry(42, 42);
@@ -313,6 +382,9 @@ export class VehicleScene {
       fragmentShader: `
         ${roadNoiseGLSL}
         uniform vec3 uPaintColor;
+        uniform vec3 uPoolColor;
+        uniform vec3 uPrevPoolColor;
+        uniform float uWaveProgress;
         uniform float uLightsOn;
         varying vec3 vWorldPos;
         void main() {
@@ -331,7 +403,9 @@ export class VehicleScene {
           float shadow = pow(1.0 - smoothstep(0.0, 1.15, sd), 1.4);
           float lit = 1.0 - 0.96 * shadow;
 
-          vec3 tint = vec3(0.702, 0.584, 0.596);   // #b39598
+          float waveFront = uWaveProgress * 1.75;
+          float waveMix = 1.0 - smoothstep(waveFront - 0.72, waveFront, r);
+          vec3 tint = mix(uPrevPoolColor, uPoolColor, waveMix);
           vec2 rt = roadTexture(p);
           float grain = 0.82 + 0.36 * rt.x;                       // subtle uniform mottle
           float u = dot(p, vec2(0.75, -0.62));
@@ -346,7 +420,7 @@ export class VehicleScene {
     });
     const poolMesh = new THREE.Mesh(new THREE.PlaneGeometry(42, 42), poolMat);
     poolMesh.rotation.x = -Math.PI / 2;
-    poolMesh.position.y = 0.002;
+    poolMesh.position.y = 0.005;
     poolMesh.renderOrder = 2.5;
     this.scene.add(poolMesh);
     // Car shadow on the road: dark, tight, drawn over floor + reflection so it is always visible
@@ -367,7 +441,7 @@ export class VehicleScene {
     });
     const roadShadow = new THREE.Mesh(new THREE.PlaneGeometry(42, 42), shadowMat);
     roadShadow.rotation.x = -Math.PI / 2;
-    roadShadow.position.y = 0.003;
+    roadShadow.position.y = 0.010;
     roadShadow.renderOrder = 3.5;
     this.scene.add(roadShadow);
   }
@@ -395,7 +469,7 @@ export class VehicleScene {
     );
     shadow.rotation.x = -Math.PI / 2;
     shadow.rotation.z = Math.PI / 2;
-    shadow.position.set(0.22, 0.004, -0.15);
+    shadow.position.set(0.22, 0.014, -0.15);
     shadow.renderOrder = 3;
     this.scene.add(shadow);
   }
@@ -448,7 +522,7 @@ export class VehicleScene {
     const beamDst = new THREE.Vector3(0.3, 0.0, 0.5);
     const studioLength = beamSrc.distanceTo(beamDst) * 1.18;
     this.studioRayUniforms = {
-      uColor: { value: new THREE.Color(0xf4efef) },
+      uColor: { value: new THREE.Color('#b39598') },
       uOpacity: { value: 0.05 },
       uHeight: { value: studioLength },
     };

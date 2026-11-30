@@ -69,6 +69,9 @@ public class MediaControlsWidget {
 
     private final ResourceLoaderThread artLoaderThread;
     private Object artLoadToken = new Object();
+    private String lastExtractedArtHex = null;
+    private boolean lastSessionPlaying = false;
+    private final Runnable pendingRevertLightTask = this::runPendingRevertLight; private void runPendingRevertLight() { if (!lastSessionPlaying && context instanceof io.benwiegand.projection.geargrinder.ProjectionActivity pa) pa.setDynamicMediaLightColor(null); }
 
     private final ComponentName notificationListenerComponent;
     private final MediaSessionManager mediaSessionManager;
@@ -183,6 +186,8 @@ public class MediaControlsWidget {
         View errorIndicator = root.findViewById(R.id.playback_error_indicator);
 
         playPauseButton.setImageResource(session.isPlaying() ? R.drawable.pause : R.drawable.play_arrow);
+        lastSessionPlaying = session.isPlaying() || session.isLoading();
+        syncFloorLightWithMedia();
         bufferingIndicator.setVisibility(session.isLoading() ? View.VISIBLE : View.GONE);
         errorIndicator.setVisibility(session.isError() ? View.VISIBLE : View.GONE);
 
@@ -215,7 +220,7 @@ public class MediaControlsWidget {
             subtitleView.setText(artist);
         }
 
-        if (metadata == null) return;
+        if (metadata == null) { syncFloorLightWithMedia(); return; }
 
         Object token = new Object();
         artLoadToken = token;
@@ -229,12 +234,89 @@ public class MediaControlsWidget {
             if (bitmap == null) return;
             if (artLoadToken != token) return;
             artImageView.setImageBitmap(bitmap);
+            lastExtractedArtHex = extractVibrantHex(bitmap);
+            syncFloorLightWithMedia();
         });
+    }
+
+    private void syncFloorLightWithMedia() {
+        handler.removeCallbacks(pendingRevertLightTask);
+        if (lastSessionPlaying) {
+            if (lastExtractedArtHex != null && context instanceof io.benwiegand.projection.geargrinder.ProjectionActivity pa) {
+                pa.setDynamicMediaLightColor(lastExtractedArtHex);
+            }
+        } else {
+            // Wait 1.2s before reverting so Next/Prev track buffering never flashes white
+            handler.postDelayed(pendingRevertLightTask, 1200);
+        }
+    }
+
+    private static String extractVibrantHex(Bitmap bmp) {
+        if (bmp == null || bmp.getWidth() <= 0 || bmp.getHeight() <= 0) return null;
+        int w = bmp.getWidth();
+        int h = bmp.getHeight();
+        int stepX = Math.max(1, w / 12);
+        int stepY = Math.max(1, h / 12);
+        float[] hsv = new float[3];
+
+        // 12 hue buckets (30 deg each) weighted by saturation * brightness so vibrant album accents win
+        float[] bucketWeight = new float[12];
+        float[] bucketR = new float[12];
+        float[] bucketG = new float[12];
+        float[] bucketB = new float[12];
+
+        for (int y = 0; y < h; y += stepY) {
+            for (int x = 0; x < w; x += stepX) {
+                int px = bmp.getPixel(x, y);
+                int a = (px >>> 24) & 0xFF;
+                if (a < 128) continue;
+                android.graphics.Color.colorToHSV(px, hsv);
+                float sat = hsv[1];
+                float val = hsv[2];
+                // Skip very dark or washed-out neutral pixels
+                if (val < 0.16f || sat < 0.14f) continue;
+
+                int bucket = Math.min(11, (int) (hsv[0] / 30f));
+                float weight = sat * sat * (0.4f + 0.6f * val);
+                bucketWeight[bucket] += weight;
+                bucketR[bucket] += ((px >> 16) & 0xFF) * weight;
+                bucketG[bucket] += ((px >> 8) & 0xFF) * weight;
+                bucketB[bucket] += (px & 0xFF) * weight;
+            }
+        }
+
+        int best = -1;
+        float maxW = 0f;
+        for (int i = 0; i < 12; i++) {
+            if (bucketWeight[i] > maxW) {
+                maxW = bucketWeight[i];
+                best = i;
+            }
+        }
+
+        if (best < 0 || maxW <= 0f) {
+            // Monochrome / B&W album cover fallback: soft studio silver-white
+            return "#D0D8E4";
+        }
+
+        int r = Math.min(255, Math.round(bucketR[best] / maxW));
+        int g = Math.min(255, Math.round(bucketG[best] / maxW));
+        int b = Math.min(255, Math.round(bucketB[best] / maxW));
+
+        // Lift brightness slightly so dark album art still glows nicely on the showroom floor & top ray
+        android.graphics.Color.RGBToHSV(r, g, b, hsv);
+        hsv[1] = Math.min(1.0f, Math.max(hsv[1], 0.55f));
+        hsv[2] = Math.max(hsv[2], 0.78f);
+        int vivid = android.graphics.Color.HSVToColor(hsv);
+        return String.format(java.util.Locale.US, "#%06X", (0xFFFFFF & vivid));
     }
 
     private void updateNowPlaying() {
         SessionWrapper activeSession = getActiveSession();
         if (activeSession == null) {
+            lastSessionPlaying = false;
+            lastExtractedArtHex = null;
+            syncFloorLightWithMedia();
             updateMetadata(null);
             showEmptyState();
             return;
@@ -313,7 +395,7 @@ public class MediaControlsWidget {
     private void openNowPlayingApp() {
         Optional<AppRecord> app = getActiveMediaApp();
         if (app.isPresent()) {
-            View rootWin = root.getRootView(); View cf = rootWin.findViewById(R.id.content_frame); if (cf != null) cf.setVisibility(View.VISIBLE); setLauncherVisible(false); taskManager.dynamicOpen(app.get());
+            View rootWin = root.getRootView(); View cf = rootWin.findViewById(R.id.content_frame); if (cf != null) cf.setVisibility(View.VISIBLE); setLauncherVisible(false); if (context instanceof io.benwiegand.projection.geargrinder.ProjectionActivity pa) pa.showAppContentAndHideMediaCard(); taskManager.dynamicOpen(app.get());
         } else {
             openSelectedMusicApp();
         }
@@ -328,7 +410,7 @@ public class MediaControlsWidget {
         if (savedPkg != null) {
             AppRecord savedApp = binder.getApp(savedPkg);
             if (savedApp != null) {
-                View rootWin = root.getRootView(); View cf = rootWin.findViewById(R.id.content_frame); if (cf != null) cf.setVisibility(View.VISIBLE); setLauncherVisible(false); taskManager.dynamicOpen(savedApp);
+                View rootWin = root.getRootView(); View cf = rootWin.findViewById(R.id.content_frame); if (cf != null) cf.setVisibility(View.VISIBLE); setLauncherVisible(false); if (context instanceof io.benwiegand.projection.geargrinder.ProjectionActivity pa) pa.showAppContentAndHideMediaCard(); taskManager.dynamicOpen(savedApp);
                 return;
             }
         }
@@ -337,7 +419,7 @@ public class MediaControlsWidget {
             AppRecord app = binder.getApp(pkg);
             if (app != null) {
                 mediaPrefs.edit().putString(KEY_SELECTED_MUSIC_PKG, pkg).apply();
-                View rootWin = root.getRootView(); View cf = rootWin.findViewById(R.id.content_frame); if (cf != null) cf.setVisibility(View.VISIBLE); setLauncherVisible(false); taskManager.dynamicOpen(app);
+                View rootWin = root.getRootView(); View cf = rootWin.findViewById(R.id.content_frame); if (cf != null) cf.setVisibility(View.VISIBLE); setLauncherVisible(false); if (context instanceof io.benwiegand.projection.geargrinder.ProjectionActivity pa) pa.showAppContentAndHideMediaCard(); taskManager.dynamicOpen(app);
                 return;
             }
         }

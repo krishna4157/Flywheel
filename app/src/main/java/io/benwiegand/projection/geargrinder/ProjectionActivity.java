@@ -209,28 +209,69 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
             return;
         }
 
+        View cfCheck = findViewById(R.id.content_frame);
+        boolean appVisible = (cfCheck != null
+                && cfCheck.getVisibility() == View.VISIBLE
+                && cfCheck instanceof android.view.ViewGroup vg
+                && vg.getChildCount() > 0);
+        boolean onLauncher = isHomescreenFocused && !appVisible;
+
+        View contentRow = card.findViewById(R.id.nav_hud_content_row);
+        if (contentRow != null) {
+            if (onLauncher) {
+                contentRow.setBackground(null);
+            } else {
+                float d = getResources().getDisplayMetrics().density;
+                android.graphics.drawable.GradientDrawable glassPill = new android.graphics.drawable.GradientDrawable();
+                glassPill.setColor(Color.parseColor("#D90A0C10"));
+                glassPill.setCornerRadius(22f * d);
+                glassPill.setStroke(Math.max(1, Math.round(1.2f * d)), Color.parseColor("#66FFFFFF"));
+                contentRow.setBackground(glassPill);
+            }
+        }
+
+        android.widget.LinearLayout textCol = card.findViewById(R.id.nav_hud_text_column);
+        if (textCol != null) {
+            textCol.setGravity(onLauncher ? android.view.Gravity.END : android.view.Gravity.START);
+        }
+
         ImageView boxArrow = card.findViewById(R.id.nav_hud_arrow);
         TextView distView = card.findViewById(R.id.nav_hud_distance);
         TextView instrView = card.findViewById(R.id.nav_hud_instruction);
         TextView subView = card.findViewById(R.id.nav_hud_subtext);
 
+        // Match top-left "VF 7 Sky" sleek big typography on the 3D launcher; keep compact over apps
+        if (distView != null) {
+            distView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, onLauncher ? 36f : 22f);
+            distView.setTypeface(android.graphics.Typeface.create(
+                    onLauncher ? "sans-serif-light" : "sans-serif",
+                    onLauncher ? android.graphics.Typeface.NORMAL : android.graphics.Typeface.BOLD
+            ));
+            distView.setLetterSpacing(onLauncher ? -0.02f : 0f);
+        }
+        if (instrView != null) {
+            instrView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, onLauncher ? 16f : 14f);
+            instrView.setTypeface(android.graphics.Typeface.create(
+                    onLauncher ? "sans-serif-light" : "sans-serif",
+                    onLauncher ? android.graphics.Typeface.NORMAL : android.graphics.Typeface.BOLD
+            ));
+        }
+        if (subView != null) {
+            subView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f);
+            subView.setTextColor(Color.parseColor(onLauncher ? "#99FFFFFF" : "#B3FFFFFF"));
+        }
+
         boolean hasTurn = (update.turnSide() == 1 || update.turnSide() == 2);
         float scaleX = (update.turnSide() == 2) ? -1f : 1f;
 
-        if (hasTurn && isHomescreenFocused) {
-            // Homescreen focused: show big glowing arrow at top-center of car, hide from top-right box
+        if (hasTurn && onLauncher) {
             if (centerArrow != null) {
                 centerArrow.setScaleX(scaleX);
                 centerArrow.setVisibility(View.VISIBLE);
             }
-            if (boxArrow != null) {
-                boxArrow.setVisibility(View.GONE);
-            }
+            if (boxArrow != null) boxArrow.setVisibility(View.GONE);
         } else if (hasTurn) {
-            // App focused: hide top-center arrow, show inside top-right box
-            if (centerArrow != null) {
-                centerArrow.setVisibility(View.GONE);
-            }
+            if (centerArrow != null) centerArrow.setVisibility(View.GONE);
             if (boxArrow != null) {
                 boxArrow.setScaleX(scaleX);
                 boxArrow.setVisibility(View.VISIBLE);
@@ -283,7 +324,9 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
                 R.id.volume_glass_pill,
                 R.id.dock_glass_pill,
                 R.id.wheel_toggle_glass,
-                R.id.nav_hud_card,
+                R.id.floor_color_glass,
+                R.id.floor_color_panel,
+                R.id.nav_hud_glass_bg,
                 R.id.app_drawer_glass
         };
         for (int id : glassIds) {
@@ -307,6 +350,24 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
             homeBtn.setOnClickListener(v -> goToLauncherHome());
         }
 
+        View cf = findViewById(R.id.content_frame);
+        if (cf instanceof android.view.ViewGroup cfGroup) {
+            cfGroup.setOnHierarchyChangeListener(new android.view.ViewGroup.OnHierarchyChangeListener() {
+                @Override
+                public void onChildViewAdded(View parent, View child) {
+                    showAppContentAndHideMediaCard();
+                }
+
+                @Override
+                public void onChildViewRemoved(View parent, View child) {
+                    if (cfGroup.getChildCount() == 0) {
+                        goToLauncherHome();
+                    }
+                }
+            });
+        }
+
+        setupFloorColorPicker();
         ImageButton wheelBtn = findViewById(R.id.wheel_toggle_button);
         if (wheelBtn != null) {
             wheelBtn.setOnClickListener(v -> {
@@ -394,12 +455,144 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
         }
     }
 
+    private String selectedFloorColorHex = "#B39598";
+    private String activeMediaLightHex = null;
+    private String pendingFloorColorHex = "#B39598";
+    private final java.util.List<View> floorSwatchViews = new java.util.ArrayList<>();
+
+    private void setupFloorColorPicker() {
+        android.content.SharedPreferences prefs = getSharedPreferences("flywheel_prefs", MODE_PRIVATE);
+        selectedFloorColorHex = prefs.getString("floor_light_color", "#B39598");
+        pendingFloorColorHex = selectedFloorColorHex;
+
+        ImageButton colorBtn = findViewById(R.id.floor_color_button);
+        View panel = findViewById(R.id.floor_color_panel);
+        android.widget.LinearLayout row1 = findViewById(R.id.floor_color_row_1);
+        android.widget.LinearLayout row2 = findViewById(R.id.floor_color_row_2);
+        TextView cancelBtn = findViewById(R.id.floor_color_cancel);
+        TextView okBtn = findViewById(R.id.floor_color_ok);
+
+        if (colorBtn != null) {
+            colorBtn.setColorFilter("#000000".equalsIgnoreCase(selectedFloorColorHex) ? Color.WHITE : Color.parseColor(selectedFloorColorHex));
+            colorBtn.setOnClickListener(v -> {
+                if (panel == null) return;
+                if (panel.getVisibility() == View.VISIBLE) {
+                    panel.setVisibility(View.GONE);
+                } else {
+                    pendingFloorColorHex = selectedFloorColorHex;
+                    updateFloorSwatchHighlights();
+                    panel.setVisibility(View.VISIBLE);
+                    panel.bringToFront();
+                }
+            });
+        }
+
+        if (cancelBtn != null) {
+            android.graphics.drawable.GradientDrawable cancelBg = new android.graphics.drawable.GradientDrawable();
+            cancelBg.setColor(Color.parseColor("#33FFFFFF"));
+            cancelBg.setCornerRadius(40f);
+            cancelBtn.setBackground(cancelBg);
+            cancelBtn.setOnClickListener(v -> {
+                if (panel != null) panel.setVisibility(View.GONE);
+            });
+        }
+
+        if (okBtn != null) {
+            android.graphics.drawable.GradientDrawable okBg = new android.graphics.drawable.GradientDrawable();
+            okBg.setColor(Color.WHITE);
+            okBg.setCornerRadius(40f);
+            okBtn.setBackground(okBg);
+            okBtn.setOnClickListener(v -> {
+                selectedFloorColorHex = pendingFloorColorHex;
+                prefs.edit().putString("floor_light_color", selectedFloorColorHex).apply();
+                if (colorBtn != null) {
+                    colorBtn.setColorFilter("#000000".equalsIgnoreCase(selectedFloorColorHex) ? Color.WHITE : Color.parseColor(selectedFloorColorHex));
+                }
+                applyFloorLightColorToWebView(selectedFloorColorHex);
+                if (panel != null) panel.setVisibility(View.GONE);
+            });
+        }
+
+        if (row1 != null && row2 != null) {
+            row1.removeAllViews();
+            row2.removeAllViews();
+            floorSwatchViews.clear();
+            String[] colors = new String[] {
+                    "#B39598", "#E8EEF5", "#00E5FF", "#2979FF", "#9C27B0",
+                    "#FF1744", "#FFAB00", "#00E676", "#FF4081", "#000000"
+            };
+            float density = getResources().getDisplayMetrics().density;
+            int sizePx = Math.round(38 * density);
+            int marginPx = Math.round(7 * density);
+            for (int i = 0; i < colors.length; i++) {
+                final String hex = colors[i];
+                View swatch = new View(this);
+                swatch.setTag(hex);
+                android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(sizePx, sizePx);
+                lp.setMargins(marginPx, 0, marginPx, 0);
+                swatch.setLayoutParams(lp);
+                swatch.setClickable(true);
+                swatch.setFocusable(true);
+                swatch.setOnClickListener(v -> {
+                    pendingFloorColorHex = hex;
+                    updateFloorSwatchHighlights();
+                });
+                floorSwatchViews.add(swatch);
+                if (i < 5) row1.addView(swatch); else row2.addView(swatch);
+            }
+            updateFloorSwatchHighlights();
+        }
+
+        // Re-apply saved floor light color once the 3D scene finishes loading
+        if (homeScreenWebView != null) {
+            homeScreenWebView.postDelayed(this::applyEffectiveFloorLightColor, 1800);
+            homeScreenWebView.postDelayed(this::applyEffectiveFloorLightColor, 4000);
+        }
+    }
+
+    private void updateFloorSwatchHighlights() {
+        float density = getResources().getDisplayMetrics().density;
+        int selectedStroke = Math.round(3 * density);
+        int normalStroke = Math.round(1 * density);
+        for (View swatch : floorSwatchViews) {
+            String hex = String.valueOf(swatch.getTag());
+            boolean isSelected = hex.equalsIgnoreCase(pendingFloorColorHex);
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            bg.setColor(Color.parseColor(hex));
+            bg.setStroke(isSelected ? selectedStroke : normalStroke, isSelected ? Color.WHITE : Color.parseColor("#66FFFFFF"));
+            swatch.setBackground(bg);
+            swatch.setScaleX(isSelected ? 1.15f : 1.0f);
+            swatch.setScaleY(isSelected ? 1.15f : 1.0f);
+        }
+    }
+
+    public void setDynamicMediaLightColor(String hex) {
+        activeMediaLightHex = hex;
+        applyEffectiveFloorLightColor();
+    }
+
+    private void applyEffectiveFloorLightColor() {
+        String effective = (activeMediaLightHex != null && !activeMediaLightHex.isEmpty())
+                ? activeMediaLightHex
+                : selectedFloorColorHex;
+        applyFloorLightColorToWebView(effective);
+    }
+
+    private void applyFloorLightColorToWebView(String hex) {
+        if (homeScreenWebView != null) {
+            homeScreenWebView.evaluateJavascript("window.setFloorLightColor?.('" + hex + "')", null);
+        }
+    }
+
     private void setGlassDynamicEnabled(boolean enabled) {
         int[] ids = new int[] {
                 R.id.media_controls,
                 R.id.volume_glass_pill,
                 R.id.dock_glass_pill,
-                R.id.wheel_toggle_glass
+                R.id.wheel_toggle_glass,
+                R.id.floor_color_glass,
+                R.id.floor_color_panel
         };
         for (int id : ids) {
             View v = findViewById(id);
@@ -410,6 +603,7 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
     }
 
     private void goToLauncherHome() {
+        isHomescreenFocused = true;
         if (notificationDisplay != null) notificationDisplay.closeNotificationDrawer();
         if (appDrawer != null) appDrawer.close();
         View contentFrame = findViewById(R.id.content_frame);
@@ -419,11 +613,14 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
         if (mediaControlsWidget != null) mediaControlsWidget.setLauncherVisible(true);
         View wheelGlass = findViewById(R.id.wheel_toggle_glass);
         if (wheelGlass != null) wheelGlass.setVisibility(View.VISIBLE);
+        View floorColorGlass = findViewById(R.id.floor_color_glass);
+        if (floorColorGlass != null) floorColorGlass.setVisibility(View.VISIBLE);
         setGlassDynamicEnabled(true);
-        if (homeScreenWebView != null) { homeScreenWebView.onResume(); homeScreenWebView.evaluateJavascript("window.vehicleScene?.resume?.()", null); }
+        if (homeScreenWebView != null) { homeScreenWebView.onResume(); homeScreenWebView.evaluateJavascript("window.vehicleScene?.resume?.()", null); } if (latestNavUpdate != null) updateTopRightNavHud(latestNavUpdate);
     }
 
-    private void showAppContentAndHideMediaCard() {
+    public void showAppContentAndHideMediaCard() {
+        isHomescreenFocused = false;
         View contentFrame = findViewById(R.id.content_frame);
         if (contentFrame != null) contentFrame.setVisibility(View.VISIBLE);
         View taskbar = findViewById(R.id.bottom_taskbar);
@@ -431,8 +628,12 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
         if (mediaControlsWidget != null) mediaControlsWidget.setLauncherVisible(false);
         View wheelGlass = findViewById(R.id.wheel_toggle_glass);
         if (wheelGlass != null) wheelGlass.setVisibility(View.GONE);
+        View floorColorGlass = findViewById(R.id.floor_color_glass);
+        if (floorColorGlass != null) floorColorGlass.setVisibility(View.GONE);
+        View floorColorPanel = findViewById(R.id.floor_color_panel);
+        if (floorColorPanel != null) floorColorPanel.setVisibility(View.GONE);
         setGlassDynamicEnabled(false);
-        if (homeScreenWebView != null) { homeScreenWebView.evaluateJavascript("window.vehicleScene?.pause?.()", null); homeScreenWebView.onPause(); }
+        if (homeScreenWebView != null) { homeScreenWebView.evaluateJavascript("window.vehicleScene?.pause?.()", null); homeScreenWebView.onPause(); } if (latestNavUpdate != null) updateTopRightNavHud(latestNavUpdate);
     }
     @SuppressLint("SetJavaScriptEnabled")
     private void setupHomeScreenWebView() {
@@ -536,6 +737,7 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
     @Override
     public void onAppSelected(AppRecord app) {
         taskManager.dynamicOpenSingle(app);
+        showAppContentAndHideMediaCard();
     }
 
     @Override
