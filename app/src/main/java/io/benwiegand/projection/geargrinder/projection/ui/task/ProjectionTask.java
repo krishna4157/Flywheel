@@ -2,13 +2,19 @@ package io.benwiegand.projection.geargrinder.projection.ui.task;
 
 import static io.benwiegand.projection.geargrinder.util.UiUtil.errorDialog;
 
+import android.annotation.SuppressLint;
 import android.content.ComponentName;
 import android.content.Context;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.os.SystemClock;
+import android.view.Gravity;
 import android.view.InputEvent;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 
 import androidx.appcompat.app.AlertDialog;
@@ -28,10 +34,14 @@ public class ProjectionTask {
 
     // TODO: make this configurable
     private static final int MAX_SPLIT_SCREEN = 3;
+    private static final float MIN_PANE_FRACTION = 0.30f;
+    private static final float CENTER_SNAP_THRESHOLD = 0.025f;
 
     private final List<VirtualActivity> activities = new ArrayList<>();
+    private final List<Float> paneWeights = new ArrayList<>();
     private final ViewGroup rootView;
     private final LinearLayout splitScreenLayout;
+    private View dragGuideView;
     private boolean attached = false;
 
     private final FocusTracker focusTracker;
@@ -59,6 +69,7 @@ public class ProjectionTask {
 
         for (VirtualActivity activity : initialActivities) {
             activities.add(activity);
+            paneWeights.add(1f);
             splash.addVirtualActivity(activity);
             activity.registerFocusTracker(focusTracker);
         }
@@ -123,17 +134,214 @@ public class ProjectionTask {
         updateFocusIndicators();
     }
 
+    private boolean isHorizontal() {
+        return splitScreenLayout.getOrientation() == LinearLayout.HORIZONTAL;
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getContext().getResources().getDisplayMetrics().density);
+    }
+
+    private LinearLayout.LayoutParams createPaneLayoutParams(float weight) {
+        if (isHorizontal()) {
+            return new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, weight);
+        } else {
+            return new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, weight);
+        }
+    }
+
+    private void ensureEqualWeights() {
+        paneWeights.clear();
+        for (int i = 0; i < activities.size(); i++) {
+            paneWeights.add(1f);
+        }
+    }
+
+//    private void syncPaneWeightsToViews() {
+//        for (int i = 0; i < activities.size(); i++) {
+//            float weight = (i < paneWeights.size()) ? paneWeights.get(i) : 1f;
+//            View v = activities.get(i).getRootView();
+//            v.setLayoutParams(createPaneLayoutParams(weight));
+//        }
+//        splitScreenLayout.requestLayout();
+//    }
+    private void syncPaneWeightsToViews() {
+        for (int i = 0; i < activities.size(); i++) {
+            float weight = (i < paneWeights.size()) ? paneWeights.get(i) : 1f;
+            View v = activities.get(i).getRootView();
+            ViewGroup.LayoutParams rawLp = v.getLayoutParams();
+            if (rawLp instanceof LinearLayout.LayoutParams lp) {
+                lp.weight = weight;
+                v.setLayoutParams(lp);
+            } else {
+                v.setLayoutParams(createPaneLayoutParams(weight));
+            }
+        }
+        splitScreenLayout.requestLayout();
+    }
+
+    private void ensureDragGuideView() {
+        if (dragGuideView != null) return;
+        dragGuideView = new View(getContext());
+        dragGuideView.setBackgroundColor(Color.parseColor("#CCFFFFFF"));
+        dragGuideView.setVisibility(View.GONE);
+        dragGuideView.setZ(32f);
+        rootView.addView(dragGuideView);
+    }
+
+    private void showDragGuide(float centerPos) {
+        ensureDragGuideView();
+        int thickness = dp(3);
+        FrameLayout.LayoutParams lp;
+        if (isHorizontal()) {
+            lp = new FrameLayout.LayoutParams(thickness, ViewGroup.LayoutParams.MATCH_PARENT);
+            dragGuideView.setLayoutParams(lp);
+            dragGuideView.setTranslationX(centerPos - thickness / 2f);
+            dragGuideView.setTranslationY(0f);
+        } else {
+            lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, thickness);
+            dragGuideView.setLayoutParams(lp);
+            dragGuideView.setTranslationX(0f);
+            dragGuideView.setTranslationY(centerPos - thickness / 2f);
+        }
+        dragGuideView.setVisibility(View.VISIBLE);
+    }
+
+    private void hideDragGuide() {
+        if (dragGuideView != null) {
+            dragGuideView.setVisibility(View.GONE);
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private View createSplitDivider(int leftIdx) {
+        boolean horizontal = isHorizontal();
+        FrameLayout handleContainer = new FrameLayout(getContext());
+        handleContainer.setBackgroundColor(Color.parseColor("#CC0A0C10"));
+        LinearLayout.LayoutParams containerLp = horizontal
+                ? new LinearLayout.LayoutParams(dp(14), LinearLayout.LayoutParams.MATCH_PARENT)
+                : new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(14));
+        handleContainer.setLayoutParams(containerLp);
+
+        View pill = new View(getContext());
+        GradientDrawable pillBg = new GradientDrawable();
+        pillBg.setColor(Color.parseColor("#99FFFFFF"));
+        pillBg.setCornerRadius(dp(4));
+        pill.setBackground(pillBg);
+
+        FrameLayout.LayoutParams pillLp = horizontal
+                ? new FrameLayout.LayoutParams(dp(4), dp(48), Gravity.CENTER)
+                : new FrameLayout.LayoutParams(dp(48), dp(4), Gravity.CENTER);
+        handleContainer.addView(pill, pillLp);
+
+        handleContainer.setOnTouchListener(new View.OnTouchListener() {
+            private float startRawPos;
+            private float startLeftSize;
+            private float combinedSize;
+            private float combinedWeight;
+            private float dividerStartCenter;
+            private float clampedDelta;
+            private long lastTapTime = 0L;
+
+            @Override
+            public boolean onTouch(View v, MotionEvent event) {
+                int rightIdx = leftIdx + 1;
+                if (leftIdx < 0 || rightIdx >= activities.size()) return false;
+
+                boolean horiz = isHorizontal();
+                View leftView = activities.get(leftIdx).getRootView();
+                View rightView = activities.get(rightIdx).getRootView();
+
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN -> {
+                        v.getParent().requestDisallowInterceptTouchEvent(true);
+                        startRawPos = horiz ? event.getRawX() : event.getRawY();
+                        startLeftSize = horiz ? leftView.getWidth() : leftView.getHeight();
+                        float startRightSize = horiz ? rightView.getWidth() : rightView.getHeight();
+                        combinedSize = startLeftSize + startRightSize;
+                        combinedWeight = paneWeights.get(leftIdx) + paneWeights.get(rightIdx);
+                        dividerStartCenter = horiz
+                                ? (v.getLeft() + v.getWidth() * 0.5f)
+                                : (v.getTop() + v.getHeight() * 0.5f);
+                        clampedDelta = 0f;
+                        pillBg.setColor(Color.WHITE);
+                        showDragGuide(dividerStartCenter);
+                        return true;
+                    }
+                    case MotionEvent.ACTION_MOVE -> {
+                        if (combinedSize <= 0f) return true;
+                        float delta = (horiz ? event.getRawX() : event.getRawY()) - startRawPos;
+                        float minSize = combinedSize * MIN_PANE_FRACTION;
+                        float maxSize = combinedSize * (1f - MIN_PANE_FRACTION);
+                        float newLeft = Math.max(minSize, Math.min(maxSize, startLeftSize + delta));
+                        clampedDelta = newLeft - startLeftSize;
+                        showDragGuide(dividerStartCenter + clampedDelta);
+                        return true;
+                    }
+                    case MotionEvent.ACTION_UP -> {
+                        pillBg.setColor(Color.parseColor("#99FFFFFF"));
+                        hideDragGuide();
+
+                        if (Math.abs(clampedDelta) <= dp(4)) {
+                            long now = SystemClock.uptimeMillis();
+                            if (now - lastTapTime < 350L) {
+                                // Double-tap handle resets pair back to 50/50
+                                paneWeights.set(leftIdx, combinedWeight * 0.5f);
+                                paneWeights.set(rightIdx, combinedWeight * 0.5f);
+                                syncPaneWeightsToViews();
+                                lastTapTime = 0L;
+                            } else {
+                                lastTapTime = now;
+                            }
+                            return true;
+                        }
+
+                        if (combinedSize > 0f) {
+                            float fraction = (startLeftSize + clampedDelta) / combinedSize;
+                            if (Math.abs(fraction - 0.5f) < CENTER_SNAP_THRESHOLD) {
+                                fraction = 0.5f;
+                            }
+                            paneWeights.set(leftIdx, combinedWeight * fraction);
+                            paneWeights.set(rightIdx, combinedWeight * (1f - fraction));
+                            syncPaneWeightsToViews();
+                        }
+                        return true;
+                    }
+                    case MotionEvent.ACTION_CANCEL -> {
+                        pillBg.setColor(Color.parseColor("#99FFFFFF"));
+                        hideDragGuide();
+                        return true;
+                    }
+                }
+                return false;
+            }
+        });
+
+        return handleContainer;
+    }
+
+    private void rebuildSplitScreenViews() {
+        splitScreenLayout.removeAllViews();
+        if (paneWeights.size() != activities.size()) {
+            ensureEqualWeights();
+        }
+        for (int i = 0; i < activities.size(); i++) {
+            if (i > 0) {
+                splitScreenLayout.addView(createSplitDivider(i - 1));
+            }
+            splitScreenLayout.addView(activities.get(i).getRootView(), createPaneLayoutParams(paneWeights.get(i)));
+        }
+    }
+
     private void attachVirtualActivities() {
         assert splitScreenLayout.getChildCount() == 0;
-        splitScreenLayout.removeAllViews();
-
         attached = true;
-        for (VirtualActivity activity : activities)
-            splitScreenLayout.addView(activity.getRootView(), SPLIT_SCREEN_LAYOUT_PARAMS);
+        rebuildSplitScreenViews();
     }
 
     private void detachVirtualActivities() {
         attached = false;
+        hideDragGuide();
         splitScreenLayout.removeAllViews();
         splash.hide(false);
     }
@@ -183,8 +391,9 @@ public class ProjectionTask {
 
     void addActivity(VirtualActivity activity, int index) {
         if (activities.contains(activity)) throw new IllegalArgumentException("activity already in workspace");
-        if (attached) splitScreenLayout.addView(activity.getRootView(), index, SPLIT_SCREEN_LAYOUT_PARAMS);
         activities.add(index, activity);
+        ensureEqualWeights();
+        if (attached) rebuildSplitScreenViews();
         splash.addVirtualActivity(activity, index);
         activity.registerFocusTracker(focusTracker);
         onUpdated();
@@ -196,8 +405,9 @@ public class ProjectionTask {
 
     void removeActivity(VirtualActivity activity) {
         if (!activities.contains(activity)) return;
-        if (attached) splitScreenLayout.removeView(activity.getRootView());
         activities.remove(activity);
+        ensureEqualWeights();
+        if (attached) rebuildSplitScreenViews();
         splash.removeVirtualActivity(activity);
         activity.unregisterFocusTracker(focusTracker);
         onUpdated();

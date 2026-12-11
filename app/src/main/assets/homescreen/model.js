@@ -1203,11 +1203,21 @@ createBackdropClock() {
     this.requestRender();
   }
 
+  // requestRender() {
+  //   this.lastUserInteractionTime = performance.now();
+  //   this.needsRender = true;
+  //   if (!this.paused && !this.frame) {
+  //     this.animate();
+  //   }
+  // }
   requestRender() {
     this.lastUserInteractionTime = performance.now();
     this.needsRender = true;
     if (!this.paused && !this.frame) {
-      this.animate();
+      this.frame = requestAnimationFrame(() => {
+        this.frame = null;
+        this.animate();
+      });
     }
   }
 
@@ -1228,6 +1238,9 @@ createBackdropClock() {
   }
 
   animate() {
+    if (this._inAnimate) return;
+    this._inAnimate = true;
+    try {
     if (this.paused) {
       this.frame = null;
       return;
@@ -1293,5 +1306,6 @@ createBackdropClock() {
     } else {
       this.frame = null;
     }
-  }
+  } finally { this._inAnimate = false; }
+}
 }

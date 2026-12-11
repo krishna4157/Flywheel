@@ -86,7 +86,7 @@ public class VirtualActivity implements SurfaceHolder.Callback {
     private final VirtualActivitySplash splash;
 
     private final SettingsManager settingsManager;
-
+    private Runnable pendingResizeRunnable;
     private final Queue<FocusTracker> focusTrackers = new LinkedList<>();
 
     @SuppressLint("ClickableViewAccessibility")
@@ -297,20 +297,85 @@ public class VirtualActivity implements SurfaceHolder.Callback {
         }
     }
 
+//    private void onLayoutUpdated(int width, int height) {
+//        if (width <= 0 || height <= 0) {
+//            Log.w(TAG, "ignoring layout update due to unsupported size: " + width + "x" + height);
+//            return;
+//        }
+//
+//        if (this.width != width || this.height != height) {
+//            this.width = width;
+//            this.height = height;
+//
+//            if (virtualDisplay != null) {
+//                Log.d(TAG, "resizing display to " + width + "x" + height);
+//                virtualDisplay.resize(width, height, density);
+//                invalidateFrame();
+//            }
+//        }
+//
+//        if (!initialLaunchAttempted) {
+//            initialLaunchAttempted = true;
+//            tryLaunch();
+//        }
+//    }
+    // private void onLayoutUpdated(int width, int height) {
+    //     if (width <= 0 || height <= 0) {
+    //         Log.w(TAG, "ignoring layout update due to unsupported size: " + width + "x" + height);
+    //         return;
+    //     }
+
+    //     // Keep dimensions even to avoid BLASTBufferQueue / VirtualDisplay black-frame stalls
+    //     int safeW = Math.max(2, width & ~1);
+    //     int safeH = Math.max(2, height & ~1);
+
+    //     if (this.width != safeW || this.height != safeH) {
+    //         this.width = safeW;
+    //         this.height = safeH;
+
+    //         if (virtualDisplay != null) {
+    //             Log.d(TAG, "resizing display to " + safeW + "x" + safeH);
+    //             virtualDisplay.resize(safeW, safeH, density);
+    //             Surface s = surfaceView.getHolder().getSurface();
+    //             if (s != null && s.isValid()) {
+    //                 virtualDisplay.setSurface(s);
+    //             }
+    //         }
+    //     }
+
+    //     if (!initialLaunchAttempted) {
+    //         initialLaunchAttempted = true;
+    //         tryLaunch();
+    //     }
+    // }
     private void onLayoutUpdated(int width, int height) {
         if (width <= 0 || height <= 0) {
             Log.w(TAG, "ignoring layout update due to unsupported size: " + width + "x" + height);
             return;
         }
 
-        if (this.width != width || this.height != height) {
-            this.width = width;
-            this.height = height;
+        int safeW = Math.max(2, width & ~1);
+        int safeH = Math.max(2, height & ~1);
+
+        if (this.width != safeW || this.height != safeH) {
+            this.width = safeW;
+            this.height = safeH;
 
             if (virtualDisplay != null) {
-                Log.d(TAG, "resizing display to " + width + "x" + height);
-                virtualDisplay.resize(width, height, density);
-                invalidateFrame();
+                if (pendingResizeRunnable != null) {
+                    surfaceView.removeCallbacks(pendingResizeRunnable);
+                }
+                pendingResizeRunnable = () -> {
+                    pendingResizeRunnable = null;
+                    if (virtualDisplay == null) return;
+                    Log.d(TAG, "resizing display to " + safeW + "x" + safeH);
+                    virtualDisplay.resize(safeW, safeH, density);
+                    Surface s = surfaceView.getHolder().getSurface();
+                    if (s != null && s.isValid()) {
+                        virtualDisplay.setSurface(s);
+                    }
+                };
+                surfaceView.post(pendingResizeRunnable);
             }
         }
 
