@@ -238,6 +238,8 @@ export class VehicleScene {
     this.resizeObserver.observe(container);
     this.resize();
     this.setupEnvironment();
+    this.createBackdropClock();
+    this.updateBackdropClockSize();
     this.bindPicking();
   }
 
@@ -291,6 +293,165 @@ export class VehicleScene {
     this.createLightRays();
   }
 
+createBackdropClock() {
+    this.scene.add(this.camera);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 1408;
+    canvas.height = 704;
+    this.clockCanvas = canvas;
+    this.clockCtx = canvas.getContext('2d');
+
+    this.clockTexture = new THREE.CanvasTexture(canvas);
+    this.clockTexture.colorSpace = THREE.SRGBColorSpace;
+    this.clockTexture.minFilter = THREE.LinearFilter;
+    this.clockTexture.magFilter = THREE.LinearFilter;
+
+    const mat = new THREE.MeshBasicMaterial({
+      map: this.clockTexture,
+      transparent: true,
+      depthTest: true,
+      depthWrite: false,
+      fog: false,
+      toneMapped: false,
+    });
+
+    this.clockMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+    this.clockMesh.renderOrder = 4;
+    this.clockMesh.frustumCulled = false;
+    this.camera.add(this.clockMesh);
+
+    // this.clockAccentHex = window.__vf7TargetHex
+    //   || (this.floorUniforms?.uPoolColor ? `#${this.floorUniforms.uPoolColor.getHexString()}` : '#ff2c2c');
+    // this.lastClockKey = '';
+    // this.updateBackdropClock(true);
+    // this.scheduleBackdropClockTick();
+    this.clockAccentHex = window.__vf7TargetHex
+      || (this.floorUniforms?.uPoolColor?.value ? `#${this.floorUniforms.uPoolColor.value.getHexString()}` : '#ff2c2c');
+    this.lastClockKey = '';
+    this.updateBackdropClockSize();
+    this.updateBackdropClock(true);
+    this.scheduleBackdropClockTick();
+  }
+
+  setBackdropClockAccent(hex) {
+    if (!hex) return;
+    this.clockAccentHex = String(hex);
+    this.updateBackdropClock(true);
+  }
+
+  updateBackdropClock(force = false) {
+    if (!this.clockCtx || !this.clockTexture) return;
+    const now = new Date();
+    let hours = now.getHours();
+    const ampm = hours >= 12 ? 'PM' : 'AM';
+    hours = hours % 12 || 12;
+    const mins = String(now.getMinutes()).padStart(2, '0');
+    const timeText = `${hours}:${mins}`;
+    const accentHex = this.clockAccentHex || '#ff2c2c';
+    const key = `${timeText} ${ampm} ${accentHex}`;
+    if (!force && key === this.lastClockKey) return;
+    this.lastClockKey = key;
+
+    // Derive metallic-mid, deep-accent, vivid-base, and glow RGB from the active focus light color
+    const baseCol = new THREE.Color(accentHex);
+    const hsl = { h: 0, s: 0, l: 0 };
+    baseCol.getHSL(hsl);
+    const isNeutral = hsl.s < 0.06;
+
+    const midCol = new THREE.Color().setHSL(hsl.h, isNeutral ? 0 : Math.min(hsl.s * 0.45, 0.35), 0.50);
+    const deepCol = new THREE.Color().setHSL(hsl.h, isNeutral ? 0 : Math.max(hsl.s, 0.72), 0.45);
+    const vividCol = new THREE.Color().setHSL(hsl.h, isNeutral ? 0 : Math.max(hsl.s, 0.88), isNeutral ? 0.85 : 0.58);
+    document.documentElement.style.setProperty('--focus-accent', `#${vividCol.getHexString()}`);
+    const r = Math.round(vividCol.r * 255);
+    const g = Math.round(vividCol.g * 255);
+    const b = Math.round(vividCol.b * 255);
+
+    const ctx = this.clockCtx;
+    const w = this.clockCanvas.width;
+    const h = this.clockCanvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    const digitFont = 'italic 900 370px "Arial Black", "Roboto", "Segoe UI", sans-serif';
+    const ampmFont = 'italic 800 84px "Arial Black", "Roboto", "Segoe UI", sans-serif';
+
+    ctx.font = digitFont;
+    const digitW = ctx.measureText(timeText).width;
+    ctx.font = ampmFont;
+    const ampmW = ctx.measureText(ampm).width;
+
+    const gap = 26;
+    const totalW = digitW + gap + ampmW;
+    const startX = (w - totalW) * 0.5;
+    const baselineY = h * 0.68;
+
+    // 1. Main digits — metallic white top melting into active focus light color
+    ctx.save();
+    ctx.font = digitFont;
+    ctx.textBaseline = 'alphabetic';
+    ctx.textAlign = 'left';
+
+    const grad = ctx.createLinearGradient(0, baselineY - 300, 0, baselineY + 12);
+    grad.addColorStop(0.00, '#ffffff');
+    grad.addColorStop(0.32, '#e2e4e8');
+    grad.addColorStop(0.58, `#${midCol.getHexString()}`);
+    grad.addColorStop(0.82, `#${deepCol.getHexString()}`);
+    grad.addColorStop(1.00, `#${vividCol.getHexString()}`);
+
+    ctx.shadowColor = `rgba(${r}, ${g}, ${b}, 0.78)`;
+    ctx.shadowBlur = 42;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 6;
+    ctx.fillStyle = grad;
+    ctx.fillText(timeText, startX, baselineY);
+
+    ctx.shadowBlur = 12;
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, 0.45)`;
+    ctx.strokeText(timeText, startX, baselineY);
+    ctx.restore();
+
+    // 2. AM / PM — bold italic matching focus light color with soft glow
+    ctx.save();
+    ctx.font = ampmFont;
+    ctx.textBaseline = 'alphabetic';
+    ctx.textAlign = 'left';
+    ctx.shadowColor = `rgba(${r}, ${g}, ${b}, 0.85)`;
+    ctx.shadowBlur = 22;
+    ctx.fillStyle = `#${vividCol.getHexString()}`;
+    ctx.fillText(ampm, startX + digitW + gap, baselineY - 46);
+    ctx.restore();
+
+    this.clockTexture.needsUpdate = true;
+    this.requestRender();
+  }
+
+  updateBackdropClockSize() {
+    if (!this.clockMesh) return;
+    const dist = 50;
+    const vFov = THREE.MathUtils.degToRad(this.camera.fov);
+    const viewH = 2 * Math.tan(vFov / 2) * dist;
+    const viewW = viewH * this.camera.aspect;
+
+    const planeW = Math.min(viewW * 0.78, viewH * 1.45);
+    const planeH = planeW * 0.5;
+    this.clockMesh.scale.set(planeW, planeH, 1);
+    // Slightly above center so the bottom of the digits tucks behind the VF7 roof & body
+    this.clockMesh.position.set(0, viewH * 0.14, -dist);
+  }
+
+  
+
+  scheduleBackdropClockTick() {
+    clearTimeout(this.clockTimer);
+    const now = new Date();
+    const msToNextMin = (60 - now.getSeconds()) * 1000 - now.getMilliseconds() + 100;
+    this.clockTimer = setTimeout(() => {
+      this.updateBackdropClock();
+      this.scheduleBackdropClockTick();
+    }, Math.max(500, msToNextMin));
+  }
+
   createCarpetRoad() {
     this.floorUniforms = {
       uPaintColor: { value: new THREE.Color(PAINTS.red) },
@@ -307,7 +468,7 @@ export class VehicleScene {
       const targetColor = new THREE.Color(targetHex);
       if (window.__vf7TargetHex === targetHex) return;
       window.__vf7TargetHex = targetHex;
-
+      this.setBackdropClockAccent(targetHex);
       const isOff = targetHex.toLowerCase() === '#000000';
       if (window.__vf7WaveRaf) cancelAnimationFrame(window.__vf7WaveRaf);
 
@@ -1038,6 +1199,7 @@ export class VehicleScene {
     this.camera.aspect = width / height;
     this.camera.fov = width < 600 ? 43 : 32;
     this.camera.updateProjectionMatrix();
+    this.updateBackdropClockSize();
     this.requestRender();
   }
 
