@@ -198,7 +198,7 @@ public class ProjectionService implements InputEventConverter.ConvertedInputEven
             wakeLock.setReferenceCounted(false);
         }
         if (!wakeLock.isHeld()) {
-            wakeLock.acquire();
+            wakeLock.acquire(10 * 60 * 1000L); // 10 minute safety timeout to prevent permanent CPU lock
         }
     }
     private void releaseWakeLock() {

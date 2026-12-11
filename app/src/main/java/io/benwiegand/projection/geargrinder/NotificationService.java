@@ -179,9 +179,19 @@ public class NotificationService extends NotificationListenerService implements 
         }
 
         int maneuverType;
-        if (lower.contains("u-turn") || lower.contains("uturn") || lower.contains("make a u")) {
-            maneuverType = isRight ? 12 : 11; // U_TURN_RIGHT (12) / U_TURN_LEFT (11)
-        } else if (lower.contains("roundabout")) {
+        // if (lower.contains("u-turn") || lower.contains("uturn") || lower.contains("make a u")) {
+        //     maneuverType = isRight ? 12 : 11; // U_TURN_RIGHT (12) / U_TURN_LEFT (11)
+        // }
+        if (lower.contains("u-turn") || lower.contains("uturn") || lower.contains("u turn") || lower.contains("make a u")) {
+            if (isLeft && !isRight) {
+                maneuverType = 11; // U_TURN_LEFT (⮏, right-to-left)
+                turnSide = 1;      // LEFT
+            } else {
+                maneuverType = 12; // U_TURN_RIGHT (⮎, left-to-right — India LHT default)
+                turnSide = 2;      // RIGHT
+            }
+        }
+         else if (lower.contains("roundabout")) {
             maneuverType = 32; // ROUNDABOUT_ENTER_AND_EXIT_CW
         } else if (lower.contains("sharp")) {
             maneuverType = isLeft ? 9 : 10; // TURN_SHARP_LEFT (9) / TURN_SHARP_RIGHT (10)

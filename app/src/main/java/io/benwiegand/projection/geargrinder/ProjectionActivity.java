@@ -261,8 +261,15 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
             subView.setTextColor(Color.parseColor(onLauncher ? "#99FFFFFF" : "#B3FFFFFF"));
         }
 
-        boolean hasTurn = (update.turnSide() == 1 || update.turnSide() == 2);
-        float scaleX = (update.turnSide() == 2) ? -1f : 1f;
+        // boolean hasTurn = (update.turnSide() == 1 || update.turnSide() == 2);
+        // float scaleX = (update.turnSide() == 2) ? -1f : 1f;
+        int effectiveTurnSide = update.turnSide();
+        if (effectiveTurnSide != 1 && effectiveTurnSide != 2) {
+            if (update.maneuverType() == 11) effectiveTurnSide = 1;      // U_TURN_LEFT (⮏)
+            else if (update.maneuverType() == 12) effectiveTurnSide = 2; // U_TURN_RIGHT (⮎)
+        }
+        boolean hasTurn = (effectiveTurnSide == 1 || effectiveTurnSide == 2);
+        float scaleX = (effectiveTurnSide == 2) ? -1f : 1f;
 
         if (hasTurn && onLauncher) {
             if (centerArrow != null) {
@@ -616,7 +623,18 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
         View floorColorGlass = findViewById(R.id.floor_color_glass);
         if (floorColorGlass != null) floorColorGlass.setVisibility(View.VISIBLE);
         setGlassDynamicEnabled(true);
-        if (homeScreenWebView != null) { homeScreenWebView.onResume(); homeScreenWebView.evaluateJavascript("window.vehicleScene?.resume?.()", null); } if (latestNavUpdate != null) updateTopRightNavHud(latestNavUpdate);
+        if (homeScreenWebView != null) {
+            homeScreenWebView.onResume();
+            homeScreenWebView.requestFocus();
+            homeScreenWebView.requestFocusFromTouch();
+            homeScreenWebView.evaluateJavascript("window.vehicleScene?.resume?.()", null);
+            homeScreenWebView.postDelayed(() -> {
+                if (homeScreenWebView != null && isHomescreenFocused) {
+                    homeScreenWebView.evaluateJavascript("window.vehicleScene?.resume?.()", null);
+                }
+            }, 150);
+        }
+        if (latestNavUpdate != null) updateTopRightNavHud(latestNavUpdate);
     }
 
     public void showAppContentAndHideMediaCard() {
@@ -633,7 +651,11 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
         View floorColorPanel = findViewById(R.id.floor_color_panel);
         if (floorColorPanel != null) floorColorPanel.setVisibility(View.GONE);
         setGlassDynamicEnabled(false);
-        if (homeScreenWebView != null) { homeScreenWebView.evaluateJavascript("window.vehicleScene?.pause?.()", null); homeScreenWebView.onPause(); } if (latestNavUpdate != null) updateTopRightNavHud(latestNavUpdate);
+        if (homeScreenWebView != null) {
+            homeScreenWebView.evaluateJavascript("window.vehicleScene?.pause?.()", null);
+            homeScreenWebView.onPause();
+        }
+        if (latestNavUpdate != null) updateTopRightNavHud(latestNavUpdate);
     }
     @SuppressLint("SetJavaScriptEnabled")
     private void setupHomeScreenWebView() {
@@ -692,7 +714,7 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
         NavigationBridge.removeListener(navHudListener);
 
         if (homeScreenWebView != null) {
-            homeScreenWebView.destroy();
+            if (homeScreenWebView.getParent() instanceof android.view.ViewGroup p) p.removeView(homeScreenWebView); homeScreenWebView.onPause(); homeScreenWebView.destroy();
             homeScreenWebView = null;
         }
 

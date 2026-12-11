@@ -281,7 +281,16 @@ public class ConnectionService extends Service implements ControlListener, AACon
                 notificationService.addForegroundFlag(ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
 
             Log.i(TAG, "starting wireless connection");
-            connector = new AAWirelessConnector(this, this, this, binder, settingsManager, connectionInfo, wifiInfo);
+            // connector = new AAWirelessConnector(this, this, this, binder, settingsManager, connectionInfo, wifiInfo);
+            connector = new AAWirelessConnector(this, this, this, binder, settingsManager, connectionInfo, wifiInfo, status -> {
+                BluetoothClient bt;
+                synchronized (lock) {
+                    bt = bluetoothClient;
+                }
+                if (bt != null) {
+                    bt.sendWifiConnectStatus(status);
+                }
+            });
             connector.start();
         }
 

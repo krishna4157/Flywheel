@@ -122,7 +122,7 @@ public class MediaControlsWidget {
         });
 
         try {
-            mediaSessionManager.addOnActiveSessionsChangedListener(this::onActiveMediaSessionsChanged, notificationListenerComponent, handler);
+            mediaSessionManager.addOnActiveSessionsChangedListener(activeSessionsChangedListener, notificationListenerComponent, handler);
             onActiveMediaSessionsChanged(mediaSessionManager.getActiveSessions(notificationListenerComponent));
         } catch (SecurityException e) {
             Log.w(TAG, "missing permission for media controls: " + e);
@@ -139,10 +139,15 @@ public class MediaControlsWidget {
         SessionWrapper session = getActiveSession();
         if (session != null) session.skipPrev();
     }
+    private final MediaSessionManager.OnActiveSessionsChangedListener activeSessionsChangedListener = this::onActiveMediaSessionsChanged;
+    private boolean destroyed = false;
+
     public void destroy() {
-        mediaSessionManager.removeOnActiveSessionsChangedListener(this::onActiveMediaSessionsChanged);
+        destroyed = true;
+        mediaSessionManager.removeOnActiveSessionsChangedListener(activeSessionsChangedListener);
         for (SessionWrapper session : orderedMediaSessions)
             session.destroy();
+        orderedMediaSessions.clear();
     }
 
     private void hide() {
@@ -331,6 +336,7 @@ public class MediaControlsWidget {
     }
 
     private void onActiveMediaSessionsChanged(@Nullable List<MediaController> mediaControllers) {
+        if (destroyed) return;
         Log.d(TAG, "media sessions update: " + mediaControllers);
         if (mediaControllers == null) {
             try {

@@ -24,7 +24,7 @@ public class MapplsNavAccessibilityService extends AccessibilityService {
     private static final String TAG = "MapplsNavReader";
     private static final String MAPPLS_PKG = "com.mmi.maps";
 
-    private static final long POLL_INTERVAL_MS = 1000L;
+    private static final long POLL_INTERVAL_MS = 2500L;
     private static final long NAV_END_GRACE_MS = 5000L;
 
     private static final Pattern DISTANCE_PATTERN = Pattern.compile(
@@ -119,7 +119,7 @@ public class MapplsNavAccessibilityService extends AccessibilityService {
             if (distStr == null) distStr = "";
             if (instrStr == null || instrStr.isEmpty()) instrStr = "Continue";
 
-            // Build clean ETA subtext (e.g. "45 min Â· 11:41 PM")
+            // Build clean ETA subtext (e.g. "45 min · 11:41 PM")
             String timeToGo = byId.get("time_to_go_text_view");
             String eta = byId.get("eta_text_view");
             String subText = "";
@@ -187,9 +187,19 @@ public class MapplsNavAccessibilityService extends AccessibilityService {
             }
 
             int maneuverType;
-            if (lower.contains("u-turn") || lower.contains("uturn") || lower.contains("u turn")) {
-                maneuverType = isRight ? 12 : 11;
-            } else if (lower.contains("roundabout")) {
+            // if (lower.contains("u-turn") || lower.contains("uturn") || lower.contains("u turn")) {
+            //     maneuverType = isRight ? 12 : 11;
+            // }
+            if (lower.contains("u-turn") || lower.contains("uturn") || lower.contains("u turn") || lower.contains("make a u")) {
+                if (isLeft && !isRight) {
+                    maneuverType = 11; // U_TURN_LEFT (⮏, right-to-left)
+                    turnSide = 1;      // LEFT
+                } else {
+                    maneuverType = 12; // U_TURN_RIGHT (⮎, left-to-right — India LHT default)
+                    turnSide = 2;      // RIGHT
+                }
+            } 
+            else if (lower.contains("roundabout")) {
                 maneuverType = 32;
             } else if (lower.contains("sharp")) {
                 maneuverType = isLeft ? 9 : 10;
@@ -231,6 +241,8 @@ public class MapplsNavAccessibilityService extends AccessibilityService {
             ));
         } catch (Throwable t) {
             Log.w(TAG, "Error scanning Mappls UI: " + t.getMessage());
+        } finally {
+            root.recycle();
         }
     }
 
@@ -243,16 +255,22 @@ public class MapplsNavAccessibilityService extends AccessibilityService {
                     if (windows == null) continue;
                     for (AccessibilityWindowInfo w : windows) {
                         AccessibilityNodeInfo root = w.getRoot();
-                        if (root != null && MAPPLS_PKG.equals(String.valueOf(root.getPackageName()))) {
-                            return root;
+                        if (root != null) {
+                            if (MAPPLS_PKG.equals(String.valueOf(root.getPackageName()))) {
+                                return root;
+                            }
+                            root.recycle();
                         }
                     }
                 }
             }
         }
         AccessibilityNodeInfo active = getRootInActiveWindow();
-        if (active != null && MAPPLS_PKG.equals(String.valueOf(active.getPackageName()))) {
-            return active;
+        if (active != null) {
+            if (MAPPLS_PKG.equals(String.valueOf(active.getPackageName()))) {
+                return active;
+            }
+            active.recycle();
         }
         return null;
     }
@@ -285,7 +303,11 @@ public class MapplsNavAccessibilityService extends AccessibilityService {
 
         int count = node.getChildCount();
         for (int i = 0; i < count; i++) {
-            collectById(node.getChild(i), out, visited, depth + 1);
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child != null) {
+                collectById(child, out, visited, depth + 1);
+                child.recycle();
+            }
         }
     }
 }

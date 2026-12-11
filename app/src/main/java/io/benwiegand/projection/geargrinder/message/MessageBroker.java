@@ -166,7 +166,7 @@ public class MessageBroker {
                 }
 
                 // multi-frame
-                Log.v(TAG, "multi-frame message of len " + sequenceLength);
+                // Log.v(TAG, "multi-frame message of len " + sequenceLength);
                 int payloadRemaining = payloadReader.length();
                 int payloadLength;
                 for (int i = 0; i < sequenceLength; i++) {

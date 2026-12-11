@@ -152,14 +152,33 @@ public class VideoEncoder {
         }
     }
 
-    public void destroy() {
-        if (encoder != null) {
-            encoder.stop();
-            encoder.release();
-        }
+    // public void destroy() {
+    //     if (encoder != null) {
+    //         encoder.stop();
+    //         encoder.release();
+    //     }
 
+    //     if (frameCopier != null) {
+    //         frameCopier.destroy();
+    //     }
+    // }
+    public void destroy() {
         if (frameCopier != null) {
             frameCopier.destroy();
+            frameCopier = null;
+        }
+
+        if (encoder != null) {
+            try {
+                encoder.stop();
+            } catch (IllegalStateException ignored) {}
+            encoder.release();
+            encoder = null;
+        }
+
+        if (hardwareSurface != null) {
+            hardwareSurface.release();
+            hardwareSurface = null;
         }
     }
 

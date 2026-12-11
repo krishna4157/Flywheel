@@ -266,16 +266,48 @@ public class OpenGLFrameCopier implements FrameCopier {
         }
     }
 
+    // @Override
+    // public void destroy() {
+    //     if (dead) return;
+    //     dead = true;
+    //     renderThread.interrupt();
+
+    //     EGL14.eglDestroySurface(eglDisplay, eglSurface);
+    //     EGL14.eglDestroyContext(eglDisplay, eglContext);
+    //     EGL14.eglReleaseThread();
+    //     EGL14.eglTerminate(eglDisplay);
+    // }
     @Override
     public void destroy() {
         if (dead) return;
         dead = true;
+        synchronized (lock) {
+            lock.notifyAll();
+        }
         renderThread.interrupt();
+        try {
+            renderThread.join(500);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
 
-        EGL14.eglDestroySurface(eglDisplay, eglSurface);
-        EGL14.eglDestroyContext(eglDisplay, eglContext);
-        EGL14.eglReleaseThread();
-        EGL14.eglTerminate(eglDisplay);
+        if (eglDisplay != null && eglDisplay != EGL14.EGL_NO_DISPLAY) {
+            if (eglSurface != null && eglSurface != EGL14.EGL_NO_SURFACE) {
+                EGL14.eglDestroySurface(eglDisplay, eglSurface);
+                eglSurface = EGL14.EGL_NO_SURFACE;
+            }
+            if (eglContext != null && eglContext != EGL14.EGL_NO_CONTEXT) {
+                EGL14.eglDestroyContext(eglDisplay, eglContext);
+                eglContext = EGL14.EGL_NO_CONTEXT;
+            }
+            EGL14.eglReleaseThread();
+            EGL14.eglTerminate(eglDisplay);
+            eglDisplay = EGL14.EGL_NO_DISPLAY;
+        }
+
+        surfaceTexture.setOnFrameAvailableListener(null);
+        inputSurface.release();
+        surfaceTexture.release();
     }
 
     @Override

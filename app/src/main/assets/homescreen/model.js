@@ -170,7 +170,7 @@ const floorFragmentShader = `
     vec2 off = max(abs(p) - vec2(0.95, 2.15), 0.0);
     float distFromCar = length(off);
     // Rich glossy showroom reflection: crisp near the car (58% reflection), smooth fade outward
-    float alpha = mix(0.42, 0.86, smoothstep(0.0, 2.8, distFromCar));
+    float alpha = mix(0.66, 0.86, smoothstep(0.0, 2.8, distFromCar));
     alpha = mix(alpha, 1.0, smoothstep(0.95, 1.65, r));
 
     gl_FragColor = vec4(floorColor, alpha);
@@ -201,15 +201,15 @@ export class VehicleScene {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(32, 1, 0.05, 100);
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
-    const isMobile = window.innerWidth < 900;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-    // this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    this.renderer.setPixelRatio(1.0);
     this.renderer.setClearColor(0x060709, 1);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
     container.appendChild(this.renderer.domElement);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -226,7 +226,10 @@ export class VehicleScene {
     this.controls.target.set(0, 0.58, 0);
     this.camera.position.set(4.15, 1.45, 5.05);
     this.controls.update();
+    this.controls.addEventListener('change', () => this.requestRender());
 
+    this.needsRender = true;
+    this.lastUserInteractionTime = performance.now();
     this.raycaster = new THREE.Raycaster();
     this.pointer = new THREE.Vector2();
     this.clock = new THREE.Clock();
@@ -259,7 +262,7 @@ export class VehicleScene {
     this.scene.add(keyTarget);
     keySpot.target = keyTarget;
     keySpot.castShadow = true;
-    const shadowSize = window.innerWidth < 900 ? 1024 : 2048;
+    const shadowSize = 512;
     keySpot.shadow.mapSize.set(shadowSize, shadowSize);
     // keySpot.shadow.mapSize.set(2048, 2048);
     keySpot.shadow.bias = -0.00015;
@@ -356,6 +359,7 @@ export class VehicleScene {
         } else {
           window.__vf7WaveRaf = null;
         }
+        if (window.vehicleScene) window.vehicleScene.requestRender();
       };
 
       window.__vf7WaveRaf = requestAnimationFrame(stepWave);
@@ -617,8 +621,10 @@ export class VehicleScene {
     this.setupLightingEffects();
     this.createChargePort();
     this.createFloorReflection();
+    this.renderer.shadowMap.needsUpdate = true;
     this.onProgress?.(0.96);
-    this.animate();
+    this.lastUserInteractionTime = performance.now();
+    this.requestRender();
     this.onProgress?.(1);
     return this;
   }
@@ -935,22 +941,35 @@ export class VehicleScene {
 
     this.targetRayOpacity = active ? 0.48 : 0.0;
     this.targetLightsMix = active ? 1.0 : 0.0;
+    this.requestRender();
     return this.state.lights;
   }
 
   setMoving(on) {
     this.state.moving = Boolean(on);
+    this.requestRender();
     return this.state.moving;
   }
 
-  setPart(part, open) { if (part in this.targets) this.targets[part] = open ? 1 : 0; }
+  setPart(part, open) {
+    if (part in this.targets) {
+      this.targets[part] = open ? 1 : 0;
+      this.requestRender();
+    }
+  }
+
   setPaint(name) {
     if (PAINTS[name] !== undefined) {
       this.paint.color.setHex(PAINTS[name]);
       if (this.floorUniforms) this.floorUniforms.uPaintColor.value.setHex(PAINTS[name]);
+      this.requestRender();
     }
   }
-  setAutoRotate(enabled) { this.controls.autoRotate = enabled; }
+
+  setAutoRotate(enabled) {
+    this.controls.autoRotate = enabled;
+    this.requestRender();
+  }
 
   setCamera(preset) {
     // Three-quarter view alternates: car facing left <-> car facing right on each click
@@ -976,14 +995,32 @@ export class VehicleScene {
       this.controls.target.copy(this.targetDestination);
       this.cameraDestination = null;
     }
+    this.requestRender();
   }
 
   bindPicking() {
     let start = null;
-    this.renderer.domElement.addEventListener('pointerdown', event => { start = { x: event.clientX, y: event.clientY }; });
-    this.renderer.domElement.addEventListener('pointerup', event => {
+    const dom = this.renderer.domElement;
+    const wakeRender = () => this.requestRender();
+
+    dom.addEventListener('pointerdown', event => {
+      start = { x: event.clientX, y: event.clientY };
+      this.requestRender();
+    });
+    dom.addEventListener('pointermove', event => {
+      if (event.buttons > 0) {
+        this.requestRender();
+      }
+    });
+    dom.addEventListener('touchstart', wakeRender, { passive: true });
+    dom.addEventListener('touchmove', wakeRender, { passive: true });
+    dom.addEventListener('touchend', wakeRender, { passive: true });
+    dom.addEventListener('wheel', wakeRender, { passive: true });
+
+    dom.addEventListener('pointerup', event => {
+      this.requestRender();
       if (!start || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 12 || !this.vehicle) return;
-      const rect = this.renderer.domElement.getBoundingClientRect();
+      const rect = dom.getBoundingClientRect();
       this.pointer.set((event.clientX - rect.left) / rect.width * 2 - 1, -(event.clientY - rect.top) / rect.height * 2 + 1);
       this.raycaster.setFromCamera(this.pointer, this.camera);
       const hits = this.raycaster.intersectObject(this.vehicle, true);
@@ -991,6 +1028,8 @@ export class VehicleScene {
         this.container.dispatchEvent(new CustomEvent('vehicle-part', { detail: 'lights' }));
       }
     });
+
+    dom.addEventListener('webglcontextrestored', () => this.requestRender());
   }
 
   resize() {
@@ -999,6 +1038,15 @@ export class VehicleScene {
     this.camera.aspect = width / height;
     this.camera.fov = width < 600 ? 43 : 32;
     this.camera.updateProjectionMatrix();
+    this.requestRender();
+  }
+
+  requestRender() {
+    this.lastUserInteractionTime = performance.now();
+    this.needsRender = true;
+    if (!this.paused && !this.frame) {
+      this.animate();
+    }
   }
 
   pause() {
@@ -1010,15 +1058,23 @@ export class VehicleScene {
   }
 
   resume() {
-    if (!this.paused) return;
     this.paused = false;
     this.clock.getDelta();
-    this.animate();
+    this.requestRender();
+    setTimeout(() => this.requestRender(), 100);
+    setTimeout(() => this.requestRender(), 300);
   }
 
   animate() {
-    if (this.paused) return;
-    this.frame = requestAnimationFrame(() => this.animate());
+    if (this.paused) {
+      this.frame = null;
+      return;
+    }
+
+    const now = performance.now();
+    const timeSinceInteraction = now - (this.lastUserInteractionTime || 0);
+    const isWithinTouchWindow = timeSinceInteraction < 5000;
+
     const delta = Math.min(this.clock.getDelta(), 0.05);
     const speed = this.reducedMotion ? 1 : Math.min(1, delta * 5.5);
 
@@ -1045,11 +1101,35 @@ export class VehicleScene {
 
     if (this.chargePivot) this.chargePivot.rotation.y = THREE.MathUtils.lerp(this.chargePivot.rotation.y, this.state.charge ? -1.15 : 0, speed);
     if (this.cameraDestination) {
-      this.camera.position.lerp(this.cameraDestination, speed * 0.8);
-      this.controls.target.lerp(this.targetDestination, speed * 0.8);
-      if (this.camera.position.distanceTo(this.cameraDestination) < 0.015) this.cameraDestination = null;
+      const step = Math.min(1.0, speed * 0.35);
+      this.camera.position.lerp(this.cameraDestination, step);
+      this.controls.target.lerp(this.targetDestination, step);
+      if (this.camera.position.distanceTo(this.cameraDestination) < 0.08) {
+        this.camera.position.copy(this.cameraDestination);
+        this.controls.target.copy(this.targetDestination);
+        this.cameraDestination = null;
+      }
     }
-    this.controls.update();
-    this.renderer.render(this.scene, this.camera);
+    const controlsUpdated = this.controls.update();
+
+    const isAutoRotating = Boolean(this.controls.autoRotate);
+    const isTransitioning = this.cameraDestination !== null ||
+      Math.abs(this.currentRayOpacity - this.targetRayOpacity) > 0.002 ||
+      Math.abs(this.currentLightsMix - this.targetLightsMix) > 0.002 ||
+      Boolean(window.__vf7WaveRaf) ||
+      (this.chargePivot && Math.abs(this.chargePivot.rotation.y - (this.state.charge ? -1.15 : 0)) > 0.005);
+
+    const shouldKeepAnimating = isAutoRotating || isTransitioning || isWithinTouchWindow || controlsUpdated;
+
+    if (this.needsRender || shouldKeepAnimating) {
+      const _now = performance.now(); if (!this._lastFrameTs || (_now - this._lastFrameTs) >= 32) { this._lastFrameTs = _now; this.renderer.render(this.scene, this.camera); }
+      this.needsRender = false;
+    }
+
+    if (shouldKeepAnimating) {
+      this.frame = requestAnimationFrame(() => this.animate());
+    } else {
+      this.frame = null;
+    }
   }
 }
