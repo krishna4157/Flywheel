@@ -180,6 +180,7 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
 
     private boolean isHomescreenFocused = true;
     private boolean wheelsMoving = false;
+    private boolean isCinemaFullscreen = false;
     private NavigationBridge.NavUpdate latestNavUpdate = null;
 
     private final NavigationBridge.Listener navHudListener = new NavigationBridge.Listener() {
@@ -334,7 +335,8 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
                 R.id.floor_color_glass,
                 R.id.floor_color_panel,
                 R.id.nav_hud_glass_bg,
-                R.id.app_drawer_glass
+                R.id.app_drawer_glass,
+                R.id.fullscreen_toggle_glass
         };
         for (int id : glassIds) {
             View v = findViewById(id);
@@ -385,6 +387,24 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
                     homeScreenWebView.evaluateJavascript("window.vehicleScene?.setMoving?.(" + wheelsMoving + ")", null);
                 }
             });
+        }
+        ImageButton fullscreenBtn = findViewById(R.id.fullscreen_toggle_button);
+        if (fullscreenBtn != null) {
+            fullscreenBtn.setOnClickListener(v -> setCinemaFullscreen(true));
+        }
+
+        View exitHandle = findViewById(R.id.fullscreen_exit_handle);
+        if (exitHandle != null) {
+            exitHandle.setOnClickListener(v -> setCinemaFullscreen(false));
+        }
+        View exitPill = findViewById(R.id.fullscreen_exit_pill);
+        if (exitPill != null) {
+            android.graphics.drawable.GradientDrawable pillBg = new android.graphics.drawable.GradientDrawable();
+            pillBg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+            pillBg.setCornerRadius(999f);
+            pillBg.setColor(Color.parseColor("#99FFFFFF"));
+            pillBg.setStroke(1, Color.parseColor("#66000000"));
+            exitPill.setBackground(pillBg);
         }
     }
 
@@ -599,7 +619,8 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
                 R.id.dock_glass_pill,
                 R.id.wheel_toggle_glass,
                 R.id.floor_color_glass,
-                R.id.floor_color_panel
+                R.id.floor_color_panel,
+                R.id.fullscreen_toggle_glass
         };
         for (int id : ids) {
             View v = findViewById(id);
@@ -635,7 +656,12 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
             }, 150);
         }
         if (latestNavUpdate != null) updateTopRightNavHud(latestNavUpdate);
+        if (isCinemaFullscreen) setCinemaFullscreen(false);
+        View fullscreenGlass = findViewById(R.id.fullscreen_toggle_glass);
+        if (fullscreenGlass != null) fullscreenGlass.setVisibility(View.GONE);
     }
+
+
 
     public void showAppContentAndHideMediaCard() {
         isHomescreenFocused = false;
@@ -656,7 +682,44 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
             homeScreenWebView.onPause();
         }
         if (latestNavUpdate != null) updateTopRightNavHud(latestNavUpdate);
+        View fullscreenGlass = findViewById(R.id.fullscreen_toggle_glass);
+        if (fullscreenGlass != null) fullscreenGlass.setVisibility(View.VISIBLE);
     }
+
+    private void setCinemaFullscreen(boolean enabled) {
+        if (isCinemaFullscreen == enabled) return;
+        isCinemaFullscreen = enabled;
+
+        View contentFrame = findViewById(R.id.content_frame);
+        if (contentFrame != null && contentFrame.getLayoutParams() instanceof ViewGroup.MarginLayoutParams lp) {
+            int bottomMarginPx = enabled
+                    ? 0
+                    : Math.round(72f * getResources().getDisplayMetrics().density);
+            if (lp.bottomMargin != bottomMarginPx) {
+                lp.bottomMargin = bottomMarginPx;
+                contentFrame.setLayoutParams(lp);
+            }
+        }
+
+        View taskbar = findViewById(R.id.bottom_taskbar);
+        if (taskbar != null) {
+            taskbar.setVisibility(enabled ? View.GONE : View.VISIBLE);
+        }
+
+        View exitHandle = findViewById(R.id.fullscreen_exit_handle);
+        if (exitHandle != null) {
+            exitHandle.setVisibility(enabled ? View.VISIBLE : View.GONE);
+            if (enabled) exitHandle.bringToFront();
+        }
+
+        View navHud = findViewById(R.id.nav_hud_card);
+        if (enabled) {
+            if (navHud != null) navHud.setVisibility(View.GONE);
+        } else if (latestNavUpdate != null) {
+            updateTopRightNavHud(latestNavUpdate);
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private void setupHomeScreenWebView() {
         homeScreenWebView = findViewById(R.id.homescreen_webview);

@@ -263,7 +263,35 @@
                     android:contentDescription="Toggle wheel rotation" />
 
             </com.example.liquidglass.LiquidGlassView>
+            <!-- Right: Liquid Glass Cinema / Fullscreen Toggle (visible when an app is open) -->
+            <com.example.liquidglass.LiquidGlassView
+                android:id="@+id/fullscreen_toggle_glass"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_gravity="end|center_vertical"
+                android:visibility="gone"
+                app:cornerRadius="24dp"
+                app:glassMaterial="clear"
+                app:refractionHeight="12dp"
+                app:bevelWidth="22dp"
+                app:refractionFalloff="2.0"
+                app:dispersionStrength="0.14"
+                app:sensorHighlight="false"
+                app:adaptiveTint="false"
+                app:glassTint="#1A000000">
 
+                <ImageButton
+                    android:id="@+id/fullscreen_toggle_button"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:padding="11dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_fullscreen"
+                    android:alpha="0.85"
+                    android:background="@android:color/transparent"
+                    android:contentDescription="Enter fullscreen mode" />
+
+            </com.example.liquidglass.LiquidGlassView>
             <!-- Hidden legacy widgets preserved so ProjectionActivity bindings remain null-safe -->
             <LinearLayout
                 android:layout_width="0dp"
@@ -297,6 +325,25 @@
                     android:contentDescription="Back" />
 
             </LinearLayout>
+
+        </FrameLayout>
+        <!-- Subtle bottom-center tap handle to exit Cinema / Fullscreen mode -->
+        <FrameLayout
+            android:id="@+id/fullscreen_exit_handle"
+            android:layout_width="140dp"
+            android:layout_height="34dp"
+            android:layout_gravity="bottom|center_horizontal"
+            android:clickable="true"
+            android:focusable="true"
+            android:visibility="gone"
+            android:contentDescription="Exit fullscreen mode">
+
+            <View
+                android:id="@+id/fullscreen_exit_pill"
+                android:layout_width="68dp"
+                android:layout_height="5dp"
+                android:layout_gravity="bottom|center_horizontal"
+                android:layout_marginBottom="6dp" />
 
         </FrameLayout>
 
