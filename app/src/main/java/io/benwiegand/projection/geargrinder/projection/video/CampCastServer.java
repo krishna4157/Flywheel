@@ -449,18 +449,20 @@ public class CampCastServer {
 <title>VF7 Camp Cast</title>
 <style>
   html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden;touch-action:none;user-select:none;font-family:sans-serif;}
-  #stage{position:relative;width:100vw;height:100vh;background:#000;overflow:hidden;}
+  #stage{position:fixed;top:0;left:0;right:0;bottom:var(--vf7-bar,15%);background:#000;overflow:hidden;}
   video{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;background:#000;pointer-events:none;transform:translateZ(0);will-change:transform;}
-  #fsBtn{position:absolute;bottom:18px;right:18px;z-index:20;background:rgba(20,24,32,0.78);color:#fff;border:1px solid rgba(255,255,255,0.28);border-radius:999px;padding:12px 22px;font-size:16px;font-weight:600;cursor:pointer;backdrop-filter:blur(8px);}
+  #controls{position:absolute;bottom:10px;right:12px;z-index:25;display:flex;gap:8px;align-items:center;}
+  #fsBtn,#fitBtn{background:rgba(20,24,32,0.82);color:#fff;border:1px solid rgba(255,255,255,0.34);border-radius:999px;padding:10px 16px;font-size:14px;font-weight:600;cursor:pointer;backdrop-filter:blur(8px);touch-action:manipulation;box-shadow:0 4px 14px rgba(0,0,0,0.55);}
   #status{position:absolute;bottom:18px;left:18px;z-index:20;color:rgba(255,255,255,0.75);font-size:13px;background:rgba(0,0,0,0.5);padding:6px 12px;border-radius:8px;pointer-events:none;}
-  #stage:fullscreen #fsBtn,#stage:-webkit-full-screen #fsBtn{opacity:0.22;padding:8px 14px;font-size:13px;}
+  #stage:fullscreen,#stage:-webkit-full-screen{bottom:0 !important;}
+  #stage:fullscreen #controls,#stage:-webkit-full-screen #controls{opacity:0.25;}
   #stage:fullscreen #status,#stage:-webkit-full-screen #status{display:none;}
 </style>
 </head>
 <body>
 <div id="stage">
   <video id="v" autoplay muted playsinline></video>
-  <button id="fsBtn">Full Screen</button>
+  <div id="controls"><button id="fitBtn">Fit: 15%</button><button id="fsBtn">Full Screen</button></div>
   <div id="status">Connecting to Flywheel...</div>
 </div>
 <script>
@@ -468,6 +470,24 @@ const stage = document.getElementById('stage');
 const video = document.getElementById('v');
 const fsBtn = document.getElementById('fsBtn');
 const statusEl = document.getElementById('status');
+const fitBtn = document.getElementById('fitBtn');
+const BAR_STEPS = [15, 18, 22, 10, 0];
+let barPct = parseInt(localStorage.getItem('vf7_bar_pct') || '15', 10);
+if (isNaN(barPct)) barPct = 15;
+function applyBarInset() {
+  stage.style.setProperty('--vf7-bar', barPct + '%');
+  if (fitBtn) fitBtn.textContent = 'Fit: ' + barPct + '%';
+}
+applyBarInset();
+if (fitBtn) {
+  fitBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const idx = BAR_STEPS.indexOf(barPct);
+    barPct = BAR_STEPS[(idx + 1) % BAR_STEPS.length];
+    localStorage.setItem('vf7_bar_pct', String(barPct));
+    applyBarInset();
+  });
+}
 
 fsBtn.addEventListener('click', (e) => {
   e.stopPropagation();
@@ -848,7 +868,7 @@ function mapTouch(e) {
 }
 let down = false;
 stage.addEventListener('pointerdown', (e) => {
-  if (e.target === fsBtn) return;
+  if (e.target.closest && e.target.closest('#controls')) return;
   down = true;
   const [x, y] = mapTouch(e);
   if (ws && ws.readyState === 1) ws.send(`D,${x},${y}`);
