@@ -19,12 +19,17 @@ import io.benwiegand.projection.geargrinder.proto.data.readable.av.VideoFocusInd
 import io.benwiegand.projection.geargrinder.proto.data.readable.av.preset.VideoPreset;
 import io.benwiegand.projection.geargrinder.proto.data.writable.av.AVSetupRequest;
 import io.benwiegand.projection.geargrinder.proto.data.writable.av.AVStartIndication;
+import io.benwiegand.projection.geargrinder.projection.video.CampCastServer;
 import io.benwiegand.projection.geargrinder.projection.video.FrameRateCounter;
 import io.benwiegand.projection.geargrinder.projection.video.VideoEncoder;
 import io.benwiegand.projection.geargrinder.settings.SettingsManager;
 
 public class VideoChannel extends AVChannel<VideoPreset> {
     private static final String TAG = VideoChannel.class.getSimpleName();
+    private static final boolean PREFER_720P_PRESET = true;
+
+    private volatile boolean aaVideoFocused = false;
+    private volatile boolean aaForceResync = false;
 
     private static final boolean LOG_FRAME_DEBUG = false;
     private static final boolean LOG_FRAME_RATE_DEBUG = false;
@@ -41,6 +46,19 @@ public class VideoChannel extends AVChannel<VideoPreset> {
     private final int bitrateCustom;
     private final boolean frameRateOptimization;
 
+    private final CampCastServer.StateListener campCastStateListener = isRunning -> {
+        if (isRunning) {
+            if (!aaVideoFocused && !avPresets.isEmpty()) {
+                Log.i(TAG, "Camp Cast started while AA unfocused, starting video channel");
+                start();
+            }
+        } else {
+            if (!aaVideoFocused) {
+                Log.i(TAG, "Camp Cast stopped while AA unfocused, keeping encoder idle");
+            }
+        }
+    };
+
     public VideoChannel(MessageBroker mb, ProjectionService projectionService, SettingsManager settingsManager, VideoChannelMeta channelMeta) {
         super(mb, channelMeta.channelId(), 0);
         this.channelMeta = channelMeta;
@@ -49,14 +67,33 @@ public class VideoChannel extends AVChannel<VideoPreset> {
         bitrateMode = settingsManager.getVideoBitrateMode();
         bitrateCustom = settingsManager.getVideoBitrateCustom();
         frameRateOptimization = settingsManager.isVideoFrameRateOptimizationEnabled();
+        
+        CampCastServer.addStateListener(campCastStateListener);
+    }
+
+    @Override
+    public void destroy() {
+        CampCastServer.removeStateListener(campCastStateListener);
+        super.destroy();
     }
 
     @Override
     protected void onVideoFocusIndication(VideoFocusIndication indication) {
         switch (indication.focusType()) {
-            case FOCUSED -> start();
-            case UNFOCUSED -> stop();
-            case UNKNOWN -> Log.wtf(TAG, "video focus type is unknown", new AssertionError());
+            case FOCUSED -> {
+                aaVideoFocused = true;
+                aaForceResync = true;
+                start();
+            }
+            case UNFOCUSED -> {
+                aaVideoFocused = false;
+                resetAcks();
+                Log.i(TAG, "AA video unfocused, pausing AA stream while keeping VirtualDisplay alive");
+            }
+            case UNKNOWN -> {
+                Log.w(TAG, "video focus type is unknown, marking resync required");
+                aaForceResync = true;
+            }
         }
     }
 
@@ -116,7 +153,11 @@ public class VideoChannel extends AVChannel<VideoPreset> {
         // find working preset
         AVPreset<VideoPreset> avPreset = null;
         VideoEncoder videoEncoder = null;
-        for (AVPreset<VideoPreset> p : avPresets) {
+        java.util.List<AVPreset<VideoPreset>> orderedPresets = new java.util.ArrayList<>(avPresets);
+        if (PREFER_720P_PRESET) {
+            orderedPresets.sort((a, b) -> Boolean.compare(b.preset().height() == 720, a.preset().height() == 720));
+        }
+        for (AVPreset<VideoPreset> p : orderedPresets) {
             int[] bitrateTargets = bitrateCustom > -1 ? new int[] {bitrateCustom} : p.preset().bitrateTargets();
 
             // some encoders refuse to init when bitrate isn't valid
@@ -154,18 +195,74 @@ public class VideoChannel extends AVChannel<VideoPreset> {
 
         minFrameInterval = 1000 / avPreset.preset().refreshRate().hz();
 
+        boolean aaStreamActive = false;
+
         try {
-            sendStartIndication(new AVStartIndication(0, avPreset.index()));
+            if (aaVideoFocused) {
+                sendStartIndication(new AVStartIndication(0, avPreset.index()));
+                aaStreamActive = true;
+            }
 
             // video resolution and projection resolution are different sometimes to account for screen margin
             // AA always uses a 16:9 video, but the headunit screen may differ
+            boolean marginsZeroed = !aaVideoFocused && CampCastServer.isRunning();
+            long unfocusedSinceMs = (!aaVideoFocused && CampCastServer.isRunning()) ? SystemClock.elapsedRealtime() : 0L;
+            projectionService.setCampCastMarginsOverride(marginsZeroed);
+
             projectionService.setOutput(
                     videoEncoder.getInputSurface(),
                     avPreset.preset()
             );
 
             while (runCondition.get()) {
-                waitForAck(AV_ACK_TIMEOUT);
+                boolean wantZeroMargins;
+                if (!aaVideoFocused && CampCastServer.isRunning()) {
+                    if (unfocusedSinceMs == 0L) unfocusedSinceMs = SystemClock.elapsedRealtime();
+                    wantZeroMargins = marginsZeroed || (SystemClock.elapsedRealtime() - unfocusedSinceMs) >= 2500L;
+                } else {
+                    unfocusedSinceMs = 0L;
+                    wantZeroMargins = false;
+                }
+                if (wantZeroMargins != marginsZeroed) {
+                    projectionService.setCampCastMarginsOverride(wantZeroMargins);
+                    marginsZeroed = wantZeroMargins;
+                }
+
+                if (!aaVideoFocused && aaStreamActive) {
+                    sendStopIndication();
+                    aaStreamActive = false;
+                    Log.i(TAG, "Paused AA video stream; keeping VirtualDisplay & encoder alive");
+                } else if (aaVideoFocused && !aaStreamActive) {
+                    aaForceResync = false;
+                    resetAcks();
+                    sendStartIndication(new AVStartIndication(0, avPreset.index()));
+                    byte[] codecConfig = videoEncoder.getLastCodecConfig();
+                    if (codecConfig != null && codecConfig.length > 0) {
+                        writeUInt16(AV_CMD_MEDIA, headerBuffer, 0);
+                        BufferReader cfgHeader = BufferReader.from(headerBuffer, 0, COMMAND_ID_LENGTH);
+                        BufferReader cfgBody = BufferReader.from(codecConfig, 0, codecConfig.length);
+                        sendAvBuffer(BufferReader.join(cfgHeader, cfgBody));
+                    }
+                    videoEncoder.requestSyncFrame();
+                    aaStreamActive = true;
+                    Log.i(TAG, "Resumed AA video stream");
+                } else if (aaVideoFocused && aaStreamActive && aaForceResync) {
+                    aaForceResync = false;
+                    resetAcks();
+                    byte[] codecConfig = videoEncoder.getLastCodecConfig();
+                    if (codecConfig != null && codecConfig.length > 0) {
+                        writeUInt16(AV_CMD_MEDIA, headerBuffer, 0);
+                        BufferReader cfgHeader = BufferReader.from(headerBuffer, 0, COMMAND_ID_LENGTH);
+                        BufferReader cfgBody = BufferReader.from(codecConfig, 0, codecConfig.length);
+                        sendAvBuffer(BufferReader.join(cfgHeader, cfgBody));
+                    }
+                    videoEncoder.requestSyncFrame();
+                    Log.i(TAG, "Resynced active AA video stream");
+                }
+
+                if (aaStreamActive) {
+                    waitForAck(AV_ACK_TIMEOUT);
+                }
 
                 timeToNextFrame = minFrameInterval - (SystemClock.elapsedRealtime() - lastFrameGeneratedAt);
                 if (timeToNextFrame > 0) {
@@ -177,7 +274,8 @@ public class VideoChannel extends AVChannel<VideoPreset> {
                 }
 
                 frameTs = SystemClock.elapsedRealtime();
-                BufferReader outputBuffer = videoEncoder.getFrame(result, VIDEO_FRAME_TIMEOUT_US);
+                long frameTimeoutUs = (aaStreamActive || CampCastServer.isRunning()) ? VIDEO_FRAME_TIMEOUT_US : 50000L;
+                BufferReader outputBuffer = videoEncoder.getFrame(result, frameTimeoutUs);
 
                 switch (result.error) {
                     case NO_ERROR -> {}
@@ -201,30 +299,29 @@ public class VideoChannel extends AVChannel<VideoPreset> {
                 }
 
                 try {
-
                     assert result.length > 0;
                     assert outputBuffer != null;
-
-                    if (result.timestamp == 0) {
-                        // with no timestamp
-                        writeUInt16(AV_CMD_MEDIA, headerBuffer, 0);
-                        headerLength = COMMAND_ID_LENGTH;
-                    } else {
-                        // with timestamp
-                        writeUInt16(AV_CMD_MEDIA_WITH_TIMESTAMP, headerBuffer, 0);
-                        writeInt64(result.timestamp, headerBuffer, 2);
-                        headerLength = COMMAND_ID_LENGTH + 8;
-                    }
-
 
                     lastFrameGeneratedAt = frameTs;
                     frameRateCounter.onFrame();
                     if (LOG_FRAME_RATE_DEBUG) Log.v(TAG, "fps: " + frameRateCounter.getFrameRate());
-                    if (LOG_FRAME_DEBUG) Log.v(TAG, "sending frame size: " + result.length);
 
-                    BufferReader headerBufferReader = BufferReader.from(headerBuffer, 0, headerLength);
-                    sendAvBuffer(BufferReader.join(headerBufferReader, outputBuffer));
+                    if (aaStreamActive) {
+                        if (result.timestamp == 0) {
+                            // with no timestamp
+                            writeUInt16(AV_CMD_MEDIA, headerBuffer, 0);
+                            headerLength = COMMAND_ID_LENGTH;
+                        } else {
+                            // with timestamp
+                            writeUInt16(AV_CMD_MEDIA_WITH_TIMESTAMP, headerBuffer, 0);
+                            writeInt64(result.timestamp, headerBuffer, 2);
+                            headerLength = COMMAND_ID_LENGTH + 8;
+                        }
 
+                        if (LOG_FRAME_DEBUG) Log.v(TAG, "sending frame size: " + result.length);
+                        BufferReader headerBufferReader = BufferReader.from(headerBuffer, 0, headerLength);
+                        sendAvBuffer(BufferReader.join(headerBufferReader, outputBuffer));
+                    }
                 } finally {
                     videoEncoder.releaseOutputBuffer(result.bufferIndex);
                 }
@@ -233,7 +330,14 @@ public class VideoChannel extends AVChannel<VideoPreset> {
             Log.e(TAG, "interrupted", e);
         } finally {
             Log.d(TAG, "video loop death");
-            sendStopIndication();
+            if (aaStreamActive) {
+                sendStopIndication();
+                aaStreamActive = false;
+            }
+            projectionService.setCampCastMarginsOverride(false);
+            if (dead) {
+                projectionService.clearOutput();
+            }
             videoEncoder.destroy();
         }
     }

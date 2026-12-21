@@ -102,8 +102,26 @@ public abstract class AVChannel<T> implements MessageListener {
         }
     }
 
+    protected void resetAcks() {
+        synchronized (avAckLock) {
+            outstandingAcks = 0;
+            avAckLock.notifyAll();
+        }
+    }
+
     protected void start() {
         synchronized (avThreadLock) {
+            long deadline = System.currentTimeMillis() + 2000L;
+            while (avThread != null && stopAvThreadRunnable == null) {
+                long rem = deadline - System.currentTimeMillis();
+                if (rem <= 0) break;
+                try {
+                    avThreadLock.wait(rem);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
 
             if (avThread != null) {
                 Log.w(TAG, "av thread already running");
@@ -118,7 +136,13 @@ public abstract class AVChannel<T> implements MessageListener {
                 try {
                     avLoop(runBool::get);
                 } finally {
-                    avThread = null;
+                    synchronized (avThreadLock) {
+                        if (avThread == Thread.currentThread()) {
+                            avThread = null;
+                            stopAvThreadRunnable = null;
+                        }
+                        avThreadLock.notifyAll();
+                    }
                 }
             });
 
@@ -142,6 +166,7 @@ public abstract class AVChannel<T> implements MessageListener {
             Log.i(TAG, "stopping av thread");
             stopAvThreadRunnable.run();
             stopAvThreadRunnable = null;
+            resetAcks();
         }
     }
 

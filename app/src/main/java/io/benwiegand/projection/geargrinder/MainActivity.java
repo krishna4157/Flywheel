@@ -1,4 +1,5 @@
 package io.benwiegand.projection.geargrinder;
+import io.benwiegand.projection.geargrinder.projection.video.CampCastServer;
 import io.benwiegand.projection.geargrinder.util.DebugLogRecorder;
 import android.widget.Toast;
 
@@ -28,7 +29,30 @@ import io.benwiegand.projection.geargrinder.settings.SettingsManager;
 
 public class MainActivity extends AppCompatActivity {
     private static final int MENU_TOGGLE_LOGGING_ID = 9002;
+    private static final int MENU_TOGGLE_CAMP_CAST_ID = 9003;
 
+    private void toggleCampCast() {
+        if (!io.benwiegand.projection.geargrinder.projection.video.CampCastServer.isRunning()) {
+            try {
+                io.benwiegand.projection.geargrinder.projection.video.CampCastServer.start();
+                java.util.List<String> urls = io.benwiegand.projection.geargrinder.projection.video.CampCastServer.getCandidateUrls();
+                String msg = urls.isEmpty()
+                        ? "Server running on port 8765 (connect Wi-Fi/Hotspot to see IP)"
+                        : "Open in VF7 Browser:\n\n" + String.join("\n", urls);
+                new androidx.appcompat.app.AlertDialog.Builder(this)
+                        .setTitle("Camp Cast Active")
+                        .setMessage(msg)
+                        .setPositiveButton("OK", null)
+                        .show();
+            } catch (Exception e) {
+                Toast.makeText(this, "Camp Cast failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            }
+        } else {
+            io.benwiegand.projection.geargrinder.projection.video.CampCastServer.stop();
+            Toast.makeText(this, "Camp Cast stopped", Toast.LENGTH_SHORT).show();
+        }
+        invalidateOptionsMenu();
+    }
     private void toggleDebugLogging() {
         if (!DebugLogRecorder.isRecording()) {
             String name = DebugLogRecorder.start(this);
@@ -97,6 +121,7 @@ public class MainActivity extends AppCompatActivity {
     public boolean onCreateOptionsMenu(Menu menu) {
         menu.add(Menu.NONE, MENU_TOGGLE_LOGGING_ID, Menu.NONE, DebugLogRecorder.isRecording() ? "Stop Logging" : "Start Logging").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
         menu.add(Menu.NONE, MENU_SHOW_LAUNCHER_ID, Menu.NONE, "Show Launcher").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
+        menu.add(Menu.NONE, MENU_TOGGLE_CAMP_CAST_ID, Menu.NONE, CampCastServer.isRunning() ? "Stop Camp Cast" : "Start Camp Cast").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
         getMenuInflater().inflate(R.menu.menu_main, menu);
         return super.onCreateOptionsMenu(menu);
     }
@@ -105,6 +130,8 @@ public class MainActivity extends AppCompatActivity {
     public boolean onOptionsItemSelected(@NonNull MenuItem item) {
         if (item.getItemId() == MENU_TOGGLE_LOGGING_ID) { toggleDebugLogging(); return true; }
         if (item.getItemId() == MENU_SHOW_LAUNCHER_ID) { openLauncherPreview(); return true; }
+        if (item.getItemId() == MENU_TOGGLE_CAMP_CAST_ID) { toggleCampCast(); return true; }
+
         Map<Integer, Runnable> actionMap = Map.of(
                 R.id.manage_permissions_button, () ->
                         startActivity(new Intent(this, PermissionGrantActivity.class)),

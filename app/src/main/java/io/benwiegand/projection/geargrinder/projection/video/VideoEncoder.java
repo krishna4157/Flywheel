@@ -27,7 +27,7 @@ public class VideoEncoder {
 
     private static final boolean LOG_FRAME_SIZE_DEBUG = true;
 
-    private static final int I_FRAME_INTERVAL = 5;
+    private static final int I_FRAME_INTERVAL = 2;
 
 
     private MediaCodec encoder = null;
@@ -43,7 +43,13 @@ public class VideoEncoder {
     private int bitrate;
 
     private int lastFrameNumber = -1;
-    private int duplicateFrames = 0;
+    private volatile int duplicateFrames = 0;
+
+    private volatile byte[] lastCodecConfig = null;
+
+    public byte[] getLastCodecConfig() {
+        return lastCodecConfig;
+    }
 
     private final MediaCodec.BufferInfo bufferInfo;
 
@@ -72,6 +78,7 @@ public class VideoEncoder {
         if (bitrateMode != BITRATE_MODE_AUTO)
             format.setInteger(MediaFormat.KEY_BITRATE_MODE, bitrateMode);
         format.setInteger(MediaFormat.KEY_LATENCY, 1);
+        format.setInteger(MediaFormat.KEY_PRIORITY, 0); // 0 means realtime priority
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             format.setInteger(MediaFormat.KEY_VIDEO_QP_P_MIN, 20);
@@ -150,6 +157,8 @@ public class VideoEncoder {
             Log.w(TAG, "falling back to FramePassthrough!");
             frameCopier = new FramePassthrough(hardwareSurface);
         }
+        CampCastServer.setActiveEncoder(this);
+
     }
 
     // public void destroy() {
@@ -163,6 +172,7 @@ public class VideoEncoder {
     //     }
     // }
     public void destroy() {
+        CampCastServer.clearActiveEncoder(this);
         if (frameCopier != null) {
             frameCopier.destroy();
             frameCopier = null;
@@ -186,6 +196,8 @@ public class VideoEncoder {
         return frameCopier.getInputSurface();
     }
 
+
+
     private void updateBitrate(int bitrate, boolean requestSync) {
         if (this.bitrate == bitrate) return;
 
@@ -201,6 +213,17 @@ public class VideoEncoder {
 
         encoder.setParameters(params);
         this.bitrate = bitrate;
+    }
+
+    public void requestSyncFrame() {
+        MediaCodec enc = this.encoder;
+        if (enc == null) return;
+        try {
+            duplicateFrames = 0;
+            Bundle params = new Bundle();
+            params.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0);
+            enc.setParameters(params);
+        } catch (Throwable ignored) {}
     }
 
     public enum FrameError {
@@ -287,6 +310,20 @@ public class VideoEncoder {
             if (isFrame) result.timestamp = bufferInfo.presentationTimeUs;
             result.length = bufferInfo.size;
             result.error = FrameError.NO_ERROR;
+            if (!isFrame) {
+                byte[] cfg = new byte[bufferInfo.size];
+                int pos = encoded.position();
+                encoded.get(cfg);
+                encoded.position(pos);
+                lastCodecConfig = cfg;
+                CampCastServer.onCodecConfig(cfg, width, height);
+            } else if (CampCastServer.hasClients()) {
+                byte[] copy = new byte[bufferInfo.size];
+                int pos = encoded.position();
+                encoded.get(copy);
+                encoded.position(pos);
+                CampCastServer.onEncodedFrame(copy, width, height, isKeyFrame, bufferInfo.presentationTimeUs);
+            }
             return BufferReader.from(encoded);
         } finally {
             if (result.error != FrameError.NO_ERROR)

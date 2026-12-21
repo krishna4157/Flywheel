@@ -224,7 +224,7 @@ export class VehicleScene {
     this.controls.zoomSpeed = 0.75;
     this.controls.autoRotateSpeed = 0.65;
     this.controls.target.set(0, 0.58, 0);
-    this.camera.position.set(4.15, 1.45, 5.05);
+    this.camera.position.set(6.92, 2.03, 8.42);
     this.controls.update();
     this.controls.addEventListener('change', () => this.requestRender());
 
@@ -239,6 +239,7 @@ export class VehicleScene {
     this.resize();
     this.setupEnvironment();
     this.createBackdropClock();
+    window.setBackdropClockConfig = (s, x, y) => this.setBackdropClockConfig(s, x, y);
     this.updateBackdropClockSize();
     this.bindPicking();
   }
@@ -398,17 +399,21 @@ createBackdropClock() {
     grad.addColorStop(0.82, `#${deepCol.getHexString()}`);
     grad.addColorStop(1.00, `#${vividCol.getHexString()}`);
 
+    // Draw outer glow + rim behind the fill so variable-font contour overlaps never appear inside digits
+    ctx.lineJoin = 'round';
+    ctx.miterLimit = 2;
     ctx.shadowColor = `rgba(${r}, ${g}, ${b}, 0.78)`;
     ctx.shadowBlur = 42;
     ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = 6;
-    ctx.fillStyle = grad;
-    ctx.fillText(timeText, startX, baselineY);
-
-    ctx.shadowBlur = 12;
-    ctx.lineWidth = 3.5;
+    ctx.lineWidth = 6;
     ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, 0.45)`;
     ctx.strokeText(timeText, startX, baselineY);
+
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.fillStyle = grad;
+    ctx.fillText(timeText, startX, baselineY);
     ctx.restore();
 
     // 2. AM / PM — bold italic matching focus light color with soft glow
@@ -426,6 +431,16 @@ createBackdropClock() {
     this.requestRender();
   }
 
+  setBackdropClockConfig(scale, offsetX, offsetY) {
+    this.clockConfig = {
+      scale: Math.max(0.5, Math.min(2.2, Number(scale) || 1.0)),
+      offsetX: Math.max(-50, Math.min(50, Number(offsetX) || 0)),
+      offsetY: Math.max(-50, Math.min(50, Number(offsetY) || 0)),
+    };
+    this.updateBackdropClockSize();
+    this.requestRender();
+  }
+
   updateBackdropClockSize() {
     if (!this.clockMesh) return;
     const dist = 50;
@@ -433,11 +448,13 @@ createBackdropClock() {
     const viewH = 2 * Math.tan(vFov / 2) * dist;
     const viewW = viewH * this.camera.aspect;
 
-    const planeW = Math.min(viewW * 0.78, viewH * 1.45);
+    const cfg = this.clockConfig || { scale: 1.0, offsetX: 0, offsetY: 0 };
+    const planeW = Math.min(viewW * 0.78, viewH * 1.45) * cfg.scale;
     const planeH = planeW * 0.5;
     this.clockMesh.scale.set(planeW, planeH, 1);
-    // Slightly above center so the bottom of the digits tucks behind the VF7 roof & body
-    this.clockMesh.position.set(0, viewH * 0.14, -dist);
+    const posX = viewW * (cfg.offsetX / 100);
+    const posY = viewH * (0.14 + cfg.offsetY / 100);
+    this.clockMesh.position.set(posX, posY, -dist);
   }
 
   
@@ -1143,8 +1160,8 @@ createBackdropClock() {
     }
     this.lastCameraPreset = preset;
 
-    const heroLeft = new THREE.Vector3(4.15, 1.45, 5.05);   // car faces left on screen
-    const heroRight = new THREE.Vector3(-4.15, 1.45, 5.05); // car faces right on screen
+    const heroLeft = new THREE.Vector3(6.92, 2.03, 8.42);   // car faces left on screen
+    const heroRight = new THREE.Vector3(-6.92, 2.03, 8.42); // car faces right on screen
     const destinations = {
       hero: this.heroSide === 'left' ? heroLeft : heroRight, reset: heroLeft,
       side: new THREE.Vector3(7.8, 1.65, 0.02), top: new THREE.Vector3(0.01, 8.8, 0.01),
@@ -1285,6 +1302,7 @@ createBackdropClock() {
         this.cameraDestination = null;
       }
     }
+    this.controls.autoRotateSpeed = 0.65 * (delta * 60);
     const controlsUpdated = this.controls.update();
 
     const isAutoRotating = Boolean(this.controls.autoRotate);

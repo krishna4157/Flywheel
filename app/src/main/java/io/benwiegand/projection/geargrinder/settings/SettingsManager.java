@@ -103,6 +103,18 @@ public class SettingsManager {
         return getBool(R.string.key_show_battery_percentage, R.string.show_battery_percentage_default);
     }
 
+    public int getLauncherClockSizePercent() {
+        return prefs.getInt("launcher_clock_size", 120);
+    }
+
+    public int getLauncherClockOffsetX() {
+        return prefs.getInt("launcher_clock_pos_x", 0);
+    }
+
+    public int getLauncherClockOffsetY() {
+        return prefs.getInt("launcher_clock_pos_y", 0);
+    }
+
     public boolean useImportedPhoneKeys() {
         return getBool(R.string.key_use_imported_phone_keys, R.string.use_imported_keys_default);
     }

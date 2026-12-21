@@ -572,8 +572,14 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
 
         // Re-apply saved floor light color once the 3D scene finishes loading
         if (homeScreenWebView != null) {
-            homeScreenWebView.postDelayed(this::applyEffectiveFloorLightColor, 1800);
-            homeScreenWebView.postDelayed(this::applyEffectiveFloorLightColor, 4000);
+            homeScreenWebView.postDelayed(() -> {
+                applyEffectiveFloorLightColor();
+                applyLauncherClockConfigToWebView();
+            }, 1800);
+            homeScreenWebView.postDelayed(() -> {
+                applyEffectiveFloorLightColor();
+                applyLauncherClockConfigToWebView();
+            }, 4000);
         }
     }
 
@@ -610,6 +616,16 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
         if (homeScreenWebView != null) {
             homeScreenWebView.evaluateJavascript("window.setFloorLightColor?.('" + hex + "')", null);
         }
+    }
+
+    private void applyLauncherClockConfigToWebView() {
+        if (homeScreenWebView == null || settingsManager == null) return;
+        float scale = settingsManager.getLauncherClockSizePercent() / 100f;
+        int offsetX = settingsManager.getLauncherClockOffsetX();
+        int offsetY = settingsManager.getLauncherClockOffsetY();
+        String js = String.format(java.util.Locale.US,
+                "window.setBackdropClockConfig?.(%.2f, %d, %d)", scale, offsetX, offsetY);
+        homeScreenWebView.evaluateJavascript(js, null);
     }
 
     private void setGlassDynamicEnabled(boolean enabled) {
@@ -745,6 +761,12 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 return assetLoader.shouldInterceptRequest(request.getUrl());
             }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                applyLauncherClockConfigToWebView();
+            }
         });
 
         homeScreenWebView.loadUrl(HOMESCREEN_URL);
@@ -757,6 +779,7 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
             homeScreenWebView.onResume();
             homeScreenWebView.resumeTimers();
             homeScreenWebView.evaluateJavascript("window.vehicleScene?.resume?.()", null);
+            applyLauncherClockConfigToWebView();
         }
     }
 
@@ -880,6 +903,7 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
     }
 
     public class ActivityBinder extends Binder {
+
 
         public void setMargins(int horizontal, int vertical) {
             runOnUiThread(() -> {

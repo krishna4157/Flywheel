@@ -31,6 +31,7 @@ import io.benwiegand.projection.geargrinder.projection.input.InputEventConverter
 import io.benwiegand.projection.geargrinder.projection.display.LocalVirtualDisplayController;
 import io.benwiegand.projection.geargrinder.projection.display.PrivdVirtualDisplayProxy;
 import io.benwiegand.projection.geargrinder.projection.display.VirtualDisplayController;
+import io.benwiegand.projection.geargrinder.projection.video.CampCastServer;
 import io.benwiegand.projection.geargrinder.projection.lock.ProjectionKeyguardTracker;
 import io.benwiegand.projection.geargrinder.proto.data.readable.av.preset.VideoPreset;
 import io.benwiegand.projection.geargrinder.proto.data.readable.input.InputChannelMeta;
@@ -98,6 +99,18 @@ public class ProjectionService implements InputEventConverter.ConvertedInputEven
 
     private boolean screenWakeActivityStarted = false;
 
+    private boolean campCastZeroMargins = false;
+    private long campTouchDownTime = 0L;
+
+    public void setCampCastMarginsOverride(boolean zeroMargins) {
+        synchronized (lock) {
+            campCastZeroMargins = zeroMargins;
+            int h = zeroMargins ? 0 : videoPreset.marginHorizontal();
+            int v = zeroMargins ? 0 : videoPreset.marginVertical();
+            connector.getProjectionBinder().ifPresent(binder -> binder.setMargins(h, v));
+        }
+    }
+
     private final BroadcastReceiver screenOffReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
@@ -138,6 +151,8 @@ public class ProjectionService implements InputEventConverter.ConvertedInputEven
     public void destroy() {
         if (dead) return;
         dead = true;
+        CampCastServer.clearTouchInjector();
+
         connector.destroy();
         keyguardTracker.destroy();
         if (virtualDisplay != null)
@@ -272,6 +287,17 @@ public class ProjectionService implements InputEventConverter.ConvertedInputEven
         }
     }
 
+    public void clearOutput() {
+        synchronized (lock) {
+            Log.i(TAG, "clearing output");
+            if (virtualDisplay != null) {
+                virtualDisplay.setSurface(null);
+            }
+            this.surface = null;
+            outputInit = false;
+        }
+    }
+
     public void setOutput(Surface surface, VideoPreset videoPreset) {
         synchronized (lock) {
             Log.i(TAG, "attaching new output");
@@ -283,7 +309,9 @@ public class ProjectionService implements InputEventConverter.ConvertedInputEven
 
                 inputEventConverter.setTargetDisplaySize(videoPreset.width(), videoPreset.height());
                 connector.getProjectionBinder()
-                        .ifPresent(binder -> binder.setMargins(videoPreset.marginHorizontal(), videoPreset.marginVertical()));
+                        .ifPresent(binder -> binder.setMargins(
+                                campCastZeroMargins ? 0 : videoPreset.marginHorizontal(), 
+                                campCastZeroMargins ? 0 : videoPreset.marginVertical()));
 
                 this.videoPreset = videoPreset;
             }
@@ -323,7 +351,9 @@ public class ProjectionService implements InputEventConverter.ConvertedInputEven
     @Override
     public void onProjectionActivityConnected(ProjectionActivity.ActivityBinder binder) {
         synchronized (lock) {
-            binder.setMargins(videoPreset.marginHorizontal(), videoPreset.marginVertical());
+            binder.setMargins(
+                    campCastZeroMargins ? 0 : videoPreset.marginHorizontal(), 
+                    campCastZeroMargins ? 0 : videoPreset.marginVertical());
 
             keyguardTracker.registerUnlockCallback(binder::onScreenUnlocked);
 
@@ -386,6 +416,25 @@ public class ProjectionService implements InputEventConverter.ConvertedInputEven
             }
 
             virtualDisplayInit = true;
+
+            CampCastServer.setTouchInjector((action, normX, normY) -> {
+                VirtualDisplayController vd = this.virtualDisplay;
+                VideoPreset preset = this.videoPreset;
+                if (vd == null || preset == null) return;
+                float x = normX * preset.width();
+                float y = normY * preset.height();
+                long now = android.os.SystemClock.uptimeMillis();
+                if (action == android.view.MotionEvent.ACTION_DOWN) {
+                    campTouchDownTime = now;
+                }
+                long downTime = campTouchDownTime > 0 ? campTouchDownTime : now;
+                android.view.MotionEvent ev = android.view.MotionEvent.obtain(
+                        downTime, now, action, x, y, 0
+                );
+                ev.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+                onInputEvent(ev, vd.getDisplayId(), false);
+                ev.recycle();
+            });
             onInitAdvancedLocked();
         }
     }

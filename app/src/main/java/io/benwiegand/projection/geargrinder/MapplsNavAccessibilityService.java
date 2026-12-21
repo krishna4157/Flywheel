@@ -188,7 +188,7 @@ public class MapplsNavAccessibilityService extends AccessibilityService {
 
             int maneuverType;
             // if (lower.contains("u-turn") || lower.contains("uturn") || lower.contains("u turn")) {
-            //     maneuverType = isRight ? 12 : 11;
+            //     maneuverType = isLeft ? 11 : 12; turnSide = isLeft ? 1 : 2; // India LHT default: U_TURN_RIGHT (12)
             // }
             if (lower.contains("u-turn") || lower.contains("uturn") || lower.contains("u turn") || lower.contains("make a u")) {
                 if (isLeft && !isRight) {
@@ -206,13 +206,13 @@ public class MapplsNavAccessibilityService extends AccessibilityService {
             } else if (lower.contains("slight") || lower.contains("bear")) {
                 maneuverType = isLeft ? 5 : 6;
             } else if (lower.contains("off-ramp") || lower.contains("take the exit") || lower.contains("exit")) {
-                maneuverType = isLeft ? 23 : 24;
+                maneuverType = isRight ? 24 : 23; turnSide = isRight ? 2 : 1; // India LHT default: OFF_RAMP_NORMAL_LEFT (23)
             } else if (lower.contains("on-ramp") || lower.contains("ramp")) {
-                maneuverType = isLeft ? 15 : 16;
+                maneuverType = isRight ? 16 : 15; turnSide = isRight ? 2 : 1; // India LHT default: ON_RAMP_NORMAL_LEFT (15)
             } else if (lower.contains("merge")) {
                 maneuverType = isLeft ? 27 : (isRight ? 28 : 29);
             } else if (lower.contains("fork")) {
-                maneuverType = isLeft ? 25 : 26;
+                maneuverType = isRight ? 26 : 25; turnSide = isRight ? 2 : 1; // India LHT default: FORK_LEFT (25)
             } else if (lower.contains("keep left")) {
                 maneuverType = 3;
             } else if (lower.contains("keep right")) {

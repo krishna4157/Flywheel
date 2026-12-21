@@ -35,10 +35,69 @@ public class SettingsActivity extends AppCompatActivity implements PreferenceFra
         if (getSupportActionBar() != null)
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);
 
+        getSupportFragmentManager().registerFragmentLifecycleCallbacks(
+                new androidx.fragment.app.FragmentManager.FragmentLifecycleCallbacks() {
+                    @Override
+                    public void onFragmentViewCreated(@NonNull androidx.fragment.app.FragmentManager fm,
+                                                      @NonNull Fragment f,
+                                                      @NonNull android.view.View v,
+                                                      @Nullable Bundle savedInstanceState) {
+                        if (f instanceof MainPreferenceFragment prefFrag) {
+                            attachLauncherClockPreferences(prefFrag);
+                        }
+                    }
+                }, false);
+
         getSupportFragmentManager()
                 .beginTransaction()
                 .replace(R.id.settings_frame, new MainPreferenceFragment())
                 .commit();
+    }
+
+    private void attachLauncherClockPreferences(PreferenceFragmentCompat prefFrag) {
+        androidx.preference.PreferenceScreen screen = prefFrag.getPreferenceScreen();
+        if (screen == null || screen.findPreference("launcher_clock_category") != null) return;
+
+        android.content.Context ctx = screen.getContext();
+        androidx.preference.PreferenceCategory cat = new androidx.preference.PreferenceCategory(ctx);
+        cat.setKey("launcher_clock_category");
+        cat.setTitle("Launcher Clock");
+        screen.addPreference(cat);
+
+        androidx.preference.SeekBarPreference sizePref = new androidx.preference.SeekBarPreference(ctx);
+        sizePref.setKey("launcher_clock_size");
+        sizePref.setTitle("Clock Size (%)");
+        sizePref.setMin(50);
+        sizePref.setMax(220);
+        sizePref.setSeekBarIncrement(5);
+        sizePref.setDefaultValue(120);
+        sizePref.setShowSeekBarValue(true);
+        sizePref.setUpdatesContinuously(true);
+        cat.addPreference(sizePref);
+
+        androidx.preference.SeekBarPreference posXPref = new androidx.preference.SeekBarPreference(ctx);
+        posXPref.setKey("launcher_clock_pos_x");
+        posXPref.setTitle("Clock Position X (%)");
+        posXPref.setSummary("Negative = left, Positive = right");
+        posXPref.setMin(-40);
+        posXPref.setMax(40);
+        posXPref.setSeekBarIncrement(1);
+        posXPref.setDefaultValue(0);
+        posXPref.setShowSeekBarValue(true);
+        posXPref.setUpdatesContinuously(true);
+        cat.addPreference(posXPref);
+
+        androidx.preference.SeekBarPreference posYPref = new androidx.preference.SeekBarPreference(ctx);
+        posYPref.setKey("launcher_clock_pos_y");
+        posYPref.setTitle("Clock Position Y (%)");
+        posYPref.setSummary("Negative = down, Positive = up");
+        posYPref.setMin(-40);
+        posYPref.setMax(40);
+        posYPref.setSeekBarIncrement(1);
+        posYPref.setDefaultValue(0);
+        posYPref.setShowSeekBarValue(true);
+        posYPref.setUpdatesContinuously(true);
+        cat.addPreference(posYPref);
     }
 
     @Override
