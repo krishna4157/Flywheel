@@ -3,6 +3,11 @@ package io.benwiegand.projection.geargrinder;
 import android.app.Notification;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.Icon;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.IBinder;
@@ -38,7 +43,7 @@ public class NotificationService extends NotificationListenerService implements 
     );
 
     private static final Pattern LEADING_DIST_STRIP = Pattern.compile(
-            "^\\s*\\d+(?:[.,]\\d+)?[\\s\\u00A0]*(?:km|m|mi|ft|yd|kilometers?|meters?|miles?|feet|yards?)\\s*[Â·â€¢\\-â€“â€”:]?\\s*",
+            "^\\s*\\d+(?:[.,]\\d+)?[\\s\\u00A0]*(?:km|m|mi|ft|yd|kilometers?|meters?|miles?|feet|yards?)\\s*[\\u00B7\\u2022\\-\\u2013\\u2014:]?\\s*",
             Pattern.CASE_INSENSITIVE
     );
 
@@ -46,6 +51,25 @@ public class NotificationService extends NotificationListenerService implements 
             "\\b(\\d+)(?:st|nd|rd|th)\\s+exit\\b",
             Pattern.CASE_INSENSITIVE
     );
+
+    private static final Pattern WORD_LEFT = Pattern.compile("\\bleft\\b");
+    private static final Pattern WORD_RIGHT = Pattern.compile("\\bright\\b");
+    private static final Pattern WORD_ROUNDABOUT = Pattern.compile(
+            "\\b(roundabout|traffic\\s+circle|circle|cir|rotary|chowk)\\b"
+    );
+    private static final Pattern WORD_UTURN = Pattern.compile(
+            "\\b(u-?turn|make\\s+a\\s+u)\\b"
+    );
+    private static final Pattern WORD_SHARP = Pattern.compile("\\bsharp\\b");
+    private static final Pattern WORD_SLIGHT = Pattern.compile("\\b(slight|slightly|bear)\\b");
+    private static final Pattern WORD_OFF_RAMP = Pattern.compile("\\b(off-?ramp|take\\s+the\\s+exit|exit)\\b");
+    private static final Pattern WORD_ON_RAMP = Pattern.compile("\\b(on-?ramp|ramp)\\b");
+    private static final Pattern WORD_MERGE = Pattern.compile("\\bmerge\\b");
+    private static final Pattern WORD_FORK = Pattern.compile("\\bfork\\b");
+    private static final Pattern WORD_KEEP_LEFT = Pattern.compile("\\bkeep\\s+left\\b");
+    private static final Pattern WORD_KEEP_RIGHT = Pattern.compile("\\bkeep\\s+right\\b");
+    private static final Pattern WORD_DEST = Pattern.compile("\\b(destination|arrive|arrived)\\b");
+    private static final Pattern WORD_HEAD = Pattern.compile("\\b(head|depart)\\b");
 
     private final ServiceBinder binder = new ServiceBinder();
     private MakeshiftBind makeshiftBind = null;
@@ -166,73 +190,125 @@ public class NotificationService extends NotificationListenerService implements 
             } catch (NumberFormatException ignored) {}
         }
 
-        // Map to exact AAP ManeuverType.Enum (0..50) + TurnSide (1=LEFT, 2=RIGHT, 3=UNSPECIFIED)
-        String lower = rawCombined.toLowerCase(Locale.US);
-        boolean isLeft = lower.contains("left");
-        boolean isRight = lower.contains("right");
-        int turnSide = isLeft ? 1 : (isRight ? 2 : 3);
-        int turnNumber = 0;
-
-        Matcher em = EXIT_NUM_PATTERN.matcher(lower);
-        if (em.find()) {
-            try { turnNumber = Integer.parseInt(em.group(1)); } catch (NumberFormatException ignored) {}
-        }
-
-        int maneuverType;
-        // if (lower.contains("u-turn") || lower.contains("uturn") || lower.contains("make a u")) {
-        //     maneuverType = isLeft ? 11 : 12; turnSide = isLeft ? 1 : 2; // India LHT default: U_TURN_RIGHT (12)
-        // }
-        if (lower.contains("u-turn") || lower.contains("uturn") || lower.contains("u turn") || lower.contains("make a u")) {
-            if (isLeft && !isRight) {
-                maneuverType = 11; // U_TURN_LEFT (⮏, right-to-left)
-                turnSide = 1;      // LEFT
-            } else {
-                maneuverType = 12; // U_TURN_RIGHT (⮎, left-to-right — India LHT default)
-                turnSide = 2;      // RIGHT
-            }
-        }
-         else if (lower.contains("roundabout")) {
-            maneuverType = 32; // ROUNDABOUT_ENTER_AND_EXIT_CW
-        } else if (lower.contains("sharp")) {
-            maneuverType = isLeft ? 9 : 10; // TURN_SHARP_LEFT (9) / TURN_SHARP_RIGHT (10)
-        } else if (lower.contains("slight") || lower.contains("bear")) {
-            maneuverType = isLeft ? 5 : 6; // TURN_SLIGHT_LEFT (5) / TURN_SLIGHT_RIGHT (6)
-        } else if (lower.contains("off-ramp") || lower.contains("take the exit") || lower.contains("exit")) {
-            maneuverType = isRight ? 24 : 23; turnSide = isRight ? 2 : 1; // India LHT default: OFF_RAMP_NORMAL_LEFT (23)
-        } else if (lower.contains("on-ramp") || lower.contains("ramp")) {
-            maneuverType = isRight ? 16 : 15; turnSide = isRight ? 2 : 1; // India LHT default: ON_RAMP_NORMAL_LEFT (15)
-        } else if (lower.contains("merge")) {
-            maneuverType = isLeft ? 27 : (isRight ? 28 : 29); // MERGE_LEFT/RIGHT/UNSPECIFIED
-        } else if (lower.contains("fork")) {
-            maneuverType = isRight ? 26 : 25; turnSide = isRight ? 2 : 1; // India LHT default: FORK_LEFT (25)
-        } else if (lower.contains("keep left")) {
-            maneuverType = 3; // KEEP_LEFT
-        } else if (lower.contains("keep right")) {
-            maneuverType = 4; // KEEP_RIGHT
-        } else if (lower.contains("destination") || lower.contains("arrive") || lower.contains("arrived")) {
-            maneuverType = isLeft ? 41 : (isRight ? 42 : 39); // DESTINATION / LEFT / RIGHT
-        } else if (isLeft) {
-            maneuverType = 7; // TURN_NORMAL_LEFT
-        } else if (isRight) {
-            maneuverType = 8; // TURN_NORMAL_RIGHT
-        } else if (lower.contains("head ") || lower.contains("depart")) {
-            maneuverType = 1; // DEPART (straight arrow)
-        } else {
-            maneuverType = 36; // STRAIGHT
-        }
-
-        // Clean instruction & road name (strip leading "80 m Â· ")
+        // Clean instruction & road name (strip leading "80 m · ")
         String cleanedTitle = LEADING_DIST_STRIP.matcher(title).replaceFirst("").trim();
         String instructionText = !cleanedTitle.isEmpty() ? cleanedTitle : title;
         String roadName = !text.isEmpty() ? text : instructionText;
         roadName = roadName.replaceAll("(?i)^\\s*towards?\\s+", "").trim();
         if (roadName.length() > 64) roadName = roadName.substring(0, 64);
 
+        // Parse primary instruction first so street names don't hijack the maneuver symbol
+        String primary = (!cleanedTitle.isEmpty() ? cleanedTitle : text).toLowerCase(Locale.US);
+        String fullLower = rawCombined.toLowerCase(Locale.US);
+
+        int turnNumber = 0;
+        Matcher em = EXIT_NUM_PATTERN.matcher(fullLower);
+        if (em.find()) {
+            try { turnNumber = Integer.parseInt(em.group(1)); } catch (NumberFormatException ignored) {}
+        }
+
+        String parseTarget = primary;
+        boolean hasVerb = WORD_UTURN.matcher(parseTarget).find()
+                || WORD_ROUNDABOUT.matcher(parseTarget).find()
+                || WORD_SHARP.matcher(parseTarget).find()
+                || WORD_SLIGHT.matcher(parseTarget).find()
+                || WORD_OFF_RAMP.matcher(parseTarget).find()
+                || WORD_ON_RAMP.matcher(parseTarget).find()
+                || WORD_MERGE.matcher(parseTarget).find()
+                || WORD_FORK.matcher(parseTarget).find()
+                || WORD_KEEP_LEFT.matcher(parseTarget).find()
+                || WORD_KEEP_RIGHT.matcher(parseTarget).find()
+                || WORD_DEST.matcher(parseTarget).find()
+                || WORD_LEFT.matcher(parseTarget).find()
+                || WORD_RIGHT.matcher(parseTarget).find()
+                || WORD_HEAD.matcher(parseTarget).find();
+        if (!hasVerb && !text.isEmpty()) {
+            parseTarget = text.toLowerCase(Locale.US);
+        }
+
+        boolean isLeft = WORD_LEFT.matcher(parseTarget).find();
+        boolean isRight = WORD_RIGHT.matcher(parseTarget).find();
+        int turnSide = isLeft ? 1 : (isRight ? 2 : 3); // 1=LEFT, 2=RIGHT, 3=UNSPECIFIED
+
+        int maneuverType;
+        if (WORD_UTURN.matcher(parseTarget).find()) {
+            if (isLeft && !isRight) {
+                maneuverType = 11; // U_TURN_LEFT
+                turnSide = 1;
+            } else {
+                maneuverType = 12; // U_TURN_RIGHT (India LHT default)
+                turnSide = 2;
+            }
+        } else if (turnNumber > 0 || WORD_ROUNDABOUT.matcher(parseTarget).find()
+                || WORD_ROUNDABOUT.matcher(fullLower).find()) {
+            maneuverType = 32; // ROUNDABOUT_ENTER_AND_EXIT_CW (India LHT)
+            turnSide = 3;
+        } else if (WORD_KEEP_LEFT.matcher(parseTarget).find()) {
+            maneuverType = 3; // KEEP_LEFT
+            turnSide = 1;
+        } else if (WORD_KEEP_RIGHT.matcher(parseTarget).find()) {
+            maneuverType = 4; // KEEP_RIGHT
+            turnSide = 2;
+        } else if (WORD_SHARP.matcher(parseTarget).find()) {
+            maneuverType = isLeft ? 9 : 10; // TURN_SHARP_LEFT / RIGHT
+        } else if (WORD_SLIGHT.matcher(parseTarget).find()) {
+            maneuverType = isLeft ? 5 : 6; // TURN_SLIGHT_LEFT / RIGHT
+        } else if (WORD_OFF_RAMP.matcher(parseTarget).find()) {
+            maneuverType = isRight ? 24 : 23; // India LHT default: OFF_RAMP_NORMAL_LEFT
+            turnSide = isRight ? 2 : 1;
+        } else if (WORD_ON_RAMP.matcher(parseTarget).find()) {
+            maneuverType = isRight ? 16 : 15; // India LHT default: ON_RAMP_NORMAL_LEFT
+            turnSide = isRight ? 2 : 1;
+        } else if (WORD_MERGE.matcher(parseTarget).find()) {
+            maneuverType = isLeft ? 27 : (isRight ? 28 : 29);
+        } else if (WORD_FORK.matcher(parseTarget).find()) {
+            maneuverType = isRight ? 26 : 25; // India LHT default: FORK_LEFT
+            turnSide = isRight ? 2 : 1;
+        } else if (WORD_DEST.matcher(parseTarget).find()) {
+            maneuverType = isLeft ? 41 : (isRight ? 42 : 39);
+        } else if (isLeft && !isRight) {
+            maneuverType = 7; // TURN_NORMAL_LEFT
+            turnSide = 1;
+        } else if (isRight && !isLeft) {
+            maneuverType = 8; // TURN_NORMAL_RIGHT
+            turnSide = 2;
+        } else if (WORD_HEAD.matcher(parseTarget).find()) {
+            maneuverType = 1; // DEPART
+            turnSide = 3;
+        } else {
+            maneuverType = 36; // STRAIGHT
+            turnSide = 3;
+        }
+
+        Bitmap turnIcon = extractTurnIcon(notification);
+
         activeNavPackage = sbn.getPackageName();
         NavigationBridge.postUpdate(new NavigationBridge.NavUpdate(
                 roadName, instructionText, subText, maneuverType, turnSide, turnNumber,
-                distanceMeters, displayDistText, displayUnit
+                distanceMeters, displayDistText, displayUnit, turnIcon
         ));
+    }
+
+    private Bitmap extractTurnIcon(Notification notification) {
+        try {
+            Icon largeIcon = notification.getLargeIcon();
+            if (largeIcon == null) return null;
+            Drawable d = largeIcon.loadDrawable(this);
+            if (d == null) return null;
+            if (d instanceof BitmapDrawable bd && bd.getBitmap() != null) {
+                return bd.getBitmap();
+            }
+            int w = Math.max(1, Math.min(128, d.getIntrinsicWidth() > 0 ? d.getIntrinsicWidth() : 96));
+            int h = Math.max(1, Math.min(128, d.getIntrinsicHeight() > 0 ? d.getIntrinsicHeight() : 96));
+            Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(bmp);
+            d.setBounds(0, 0, w, h);
+            d.draw(canvas);
+            return bmp;
+        } catch (Throwable t) {
+            Log.w(TAG, "Failed to extract nav notification largeIcon", t);
+            return null;
+        }
     }
 
     private static String charSeqToString(CharSequence cs) {
