@@ -264,30 +264,52 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
 
         // boolean hasTurn = (update.turnSide() == 1 || update.turnSide() == 2);
         // float scaleX = (update.turnSide() == 2) ? -1f : 1f;
-        int effectiveTurnSide = update.turnSide();
-        if (effectiveTurnSide != 1 && effectiveTurnSide != 2) {
-            if (update.maneuverType() == 11) effectiveTurnSide = 1;      // U_TURN_LEFT (⮏)
-            else if (update.maneuverType() == 12) effectiveTurnSide = 2; // U_TURN_RIGHT (⮎)
-        }
-        boolean hasTurn = (effectiveTurnSide == 1 || effectiveTurnSide == 2);
-        float scaleX = (effectiveTurnSide == 2) ? -1f : 1f;
-
-        if (hasTurn && onLauncher) {
-            if (centerArrow != null) {
-                centerArrow.setScaleX(scaleX);
-                centerArrow.setVisibility(View.VISIBLE);
-            }
-            if (boxArrow != null) boxArrow.setVisibility(View.GONE);
-        } else if (hasTurn) {
-            if (centerArrow != null) centerArrow.setVisibility(View.GONE);
-            if (boxArrow != null) {
-                boxArrow.setScaleX(scaleX);
-                boxArrow.setVisibility(View.VISIBLE);
+        android.graphics.Bitmap turnIcon = update.turnIcon();
+        if (turnIcon != null) {
+            if (onLauncher) {
+                if (centerArrow != null) {
+                    centerArrow.setImageBitmap(turnIcon);
+                    centerArrow.setScaleX(1f);
+                    centerArrow.setVisibility(View.VISIBLE);
+                }
+                if (boxArrow != null) boxArrow.setVisibility(View.GONE);
+            } else {
+                if (centerArrow != null) centerArrow.setVisibility(View.GONE);
+                if (boxArrow != null) {
+                    boxArrow.setImageBitmap(turnIcon);
+                    boxArrow.setScaleX(1f);
+                    boxArrow.setVisibility(View.VISIBLE);
+                }
             }
         } else {
-            if (centerArrow != null) centerArrow.setVisibility(View.GONE);
-            if (boxArrow != null) boxArrow.setVisibility(View.GONE);
+            int effectiveTurnSide = update.turnSide();
+            if (effectiveTurnSide != 1 && effectiveTurnSide != 2) {
+                if (update.maneuverType() == 11) effectiveTurnSide = 1;      // U_TURN_LEFT
+                else if (update.maneuverType() == 12) effectiveTurnSide = 2; // U_TURN_RIGHT
+            }
+            boolean hasTurn = (effectiveTurnSide == 1 || effectiveTurnSide == 2);
+            float scaleX = (effectiveTurnSide == 2) ? -1f : 1f;
+
+            if (hasTurn && onLauncher) {
+                if (centerArrow != null) {
+                    centerArrow.setImageResource(R.drawable.ic_hud_turn_left);
+                    centerArrow.setScaleX(scaleX);
+                    centerArrow.setVisibility(View.VISIBLE);
+                }
+                if (boxArrow != null) boxArrow.setVisibility(View.GONE);
+            } else if (hasTurn) {
+                if (centerArrow != null) centerArrow.setVisibility(View.GONE);
+                if (boxArrow != null) {
+                    boxArrow.setImageResource(R.drawable.ic_hud_turn_left);
+                    boxArrow.setScaleX(scaleX);
+                    boxArrow.setVisibility(View.VISIBLE);
+                }
+            } else {
+                if (centerArrow != null) centerArrow.setVisibility(View.GONE);
+                if (boxArrow != null) boxArrow.setVisibility(View.GONE);
+            }
         }
+
 
         if (distView != null) {
             if (update.distanceMeters() > 0 && update.displayDistanceText() != null) {
