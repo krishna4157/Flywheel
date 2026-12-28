@@ -1,5 +1,7 @@
 package io.benwiegand.projection.geargrinder.channel;
 
+import android.graphics.Bitmap;
+
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
 
@@ -13,8 +15,24 @@ public final class NavigationBridge {
             int turnNumber,
             int distanceMeters,
             String displayDistanceText,
-            int displayDistanceUnit
-    ) {}
+            int displayDistanceUnit,
+            Bitmap turnIcon
+    ) {
+        public NavUpdate(
+                String roadName,
+                String instructionText,
+                String subText,
+                int maneuverType,
+                int turnSide,
+                int turnNumber,
+                int distanceMeters,
+                String displayDistanceText,
+                int displayDistanceUnit
+        ) {
+            this(roadName, instructionText, subText, maneuverType, turnSide, turnNumber,
+                    distanceMeters, displayDistanceText, displayDistanceUnit, null);
+        }
+    }
 
     public interface Listener {
         void onNavigationUpdate(NavUpdate update);
