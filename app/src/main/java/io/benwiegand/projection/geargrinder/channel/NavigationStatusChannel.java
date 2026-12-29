@@ -482,11 +482,18 @@ public class NavigationStatusChannel implements MessageListener, NavigationBridg
 
     // 0x8006 NavigationNotification { repeated NavigationStep steps = 1; }
     private void sendNavigationNotification(NavigationBridge.NavUpdate u) {
-        // NavigationManeuver { type = 1; roundabout_exit_number = 2; }
+        // NavigationManeuver { type = 1; roundabout_exit_number = 2; roundabout_exit_angle = 3; }
         ByteArrayOutputStream maneuver = new ByteArrayOutputStream();
         writeVarintField(maneuver, 1, u.maneuverType());
         if (u.turnNumber() > 0) {
             writeVarintField(maneuver, 2, u.turnNumber());
+            int exitAngle = switch (u.turnNumber()) {
+                case 1 -> 90;
+                case 2 -> 180;
+                case 3 -> 270;
+                default -> 360;
+            };
+            writeVarintField(maneuver, 3, exitAngle);
         }
 
         // NavigationText { text = 1; }
