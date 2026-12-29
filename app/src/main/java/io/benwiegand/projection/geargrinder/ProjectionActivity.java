@@ -657,7 +657,8 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
     }
 
     private void applyFloorLightColorToWebView(String hex) {
-        if (homeScreenWebView != null) {
+        // Never poke a paused/hidden home WebView while an app (e.g. RVX Music) is in foreground
+        if (homeScreenWebView != null && isHomescreenFocused) {
             homeScreenWebView.evaluateJavascript("window.setFloorLightColor?.('" + hex + "')", null);
         }
     }
