@@ -150,6 +150,17 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
         batteryIndicator = new BatteryIndicator(findViewById(R.id.battery_indicator), settingsManager);
         networkIndicators = new NetworkIndicators(findViewById(R.id.network_indicators));
         mediaControlsWidget = new MediaControlsWidget(findViewById(R.id.media_controls), handler, taskManager, connector::getPackageBinder, settingsManager);
+        View miniPrev = findViewById(R.id.mini_skip_prev_button);
+        ImageButton miniPlayPause = findViewById(R.id.mini_play_pause_button);
+        View miniNext = findViewById(R.id.mini_skip_next_button);
+        if (miniPrev != null) miniPrev.setOnClickListener(v -> mediaControlsWidget.skipPrevFromSwipe());
+        if (miniPlayPause != null) miniPlayPause.setOnClickListener(v -> mediaControlsWidget.playPauseFromBar());
+        if (miniNext != null) miniNext.setOnClickListener(v -> mediaControlsWidget.skipNextFromSwipe());
+        mediaControlsWidget.setPlaybackStateListener(isPlaying -> runOnUiThread(() -> {
+            if (miniPlayPause != null) {
+                miniPlayPause.setImageResource(isPlaying ? R.drawable.pause : R.drawable.play_arrow);
+            }
+        }));
         notificationDisplay = new NotificationDisplay(findViewById(R.id.popup_notification_overlay), findViewById(R.id.notification_drawer), findViewById(R.id.notification_indicator), settingsManager);
         phoneCallDisplay = new PhoneCallDisplay(this, findViewById(R.id.popup_incoming_call_overlay));
 
@@ -368,6 +379,7 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
                 R.id.floor_color_panel,
                 R.id.nav_hud_glass_bg,
                 R.id.app_drawer_glass,
+                R.id.mini_media_glass_pill,
                 R.id.fullscreen_toggle_glass
         };
         for (int id : glassIds) {
@@ -668,6 +680,7 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
                 R.id.wheel_toggle_glass,
                 R.id.floor_color_glass,
                 R.id.floor_color_panel,
+                R.id.mini_media_glass_pill,
                 R.id.fullscreen_toggle_glass
         };
         for (int id : ids) {
@@ -705,6 +718,8 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
         }
         if (latestNavUpdate != null) updateTopRightNavHud(latestNavUpdate);
         if (isCinemaFullscreen) setCinemaFullscreen(false);
+        View miniMediaGlass = findViewById(R.id.mini_media_glass_pill);
+        if (miniMediaGlass != null) miniMediaGlass.setVisibility(View.GONE);
         View fullscreenGlass = findViewById(R.id.fullscreen_toggle_glass);
         if (fullscreenGlass != null) fullscreenGlass.setVisibility(View.GONE);
     }
@@ -730,6 +745,8 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
             homeScreenWebView.onPause();
         }
         if (latestNavUpdate != null) updateTopRightNavHud(latestNavUpdate);
+        View miniMediaGlass = findViewById(R.id.mini_media_glass_pill);
+        if (miniMediaGlass != null) miniMediaGlass.setVisibility(View.VISIBLE);
         View fullscreenGlass = findViewById(R.id.fullscreen_toggle_glass);
         if (fullscreenGlass != null) fullscreenGlass.setVisibility(View.VISIBLE);
     }
