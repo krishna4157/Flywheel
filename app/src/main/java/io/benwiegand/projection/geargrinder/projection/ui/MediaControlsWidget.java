@@ -264,6 +264,7 @@ public class MediaControlsWidget {
 
     private void syncFloorLightWithMedia() {
         handler.removeCallbacks(pendingRevertLightTask);
+        if (!launcherVisible) return;
         if (lastSessionPlaying) {
             if (lastExtractedArtHex != null && context instanceof io.benwiegand.projection.geargrinder.ProjectionActivity pa) {
                 pa.setDynamicMediaLightColor(lastExtractedArtHex);
