@@ -250,21 +250,31 @@ public class ProjectionActivity extends AppCompatActivity implements MakeshiftBi
             ));
             distView.setLetterSpacing(onLauncher ? -0.02f : 0f);
         }
+        int maxTextPx = Math.round((onLauncher ? 320f : 260f) * getResources().getDisplayMetrics().density);
         if (instrView != null) {
             instrView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, onLauncher ? 16f : 14f);
             instrView.setTypeface(android.graphics.Typeface.create(
                     onLauncher ? "sans-serif-light" : "sans-serif",
                     onLauncher ? android.graphics.Typeface.NORMAL : android.graphics.Typeface.BOLD
             ));
+            instrView.setMaxWidth(maxTextPx);
+            instrView.setMaxLines(2);
+            instrView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         }
         if (subView != null) {
             subView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f);
             subView.setTextColor(Color.parseColor(onLauncher ? "#99FFFFFF" : "#B3FFFFFF"));
+            subView.setMaxWidth(maxTextPx);
+            subView.setMaxLines(1);
+            subView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         }
 
-        // boolean hasTurn = (update.turnSide() == 1 || update.turnSide() == 2);
-        // float scaleX = (update.turnSide() == 2) ? -1f : 1f;
-        android.graphics.Bitmap turnIcon = update.turnIcon();
+        // On far highway steps (>=1km), Google Maps' notification icon is often a plain straight arrow
+        // even when the instruction says "Keep right/left"; use our directional arrow to stay in sync with HUD.
+        int mType = update.maneuverType();
+        boolean isFarDirectional = update.distanceMeters() >= 1000
+                && (mType == 3 || mType == 4 || mType == 5 || mType == 6 || mType == 25 || mType == 26);
+        android.graphics.Bitmap turnIcon = isFarDirectional ? null : update.turnIcon();
         if (turnIcon != null) {
             if (onLauncher) {
                 if (centerArrow != null) {
