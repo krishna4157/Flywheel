@@ -263,6 +263,70 @@
                     android:contentDescription="Toggle wheel rotation" />
 
             </com.example.liquidglass.LiquidGlassView>
+            <!-- Right: Liquid Glass Mini Music Controls (visible only when an app is open) -->
+            <com.example.liquidglass.LiquidGlassView
+                android:id="@+id/mini_media_glass_pill"
+                android:layout_width="wrap_content"
+                android:layout_height="54dp"
+                android:layout_gravity="end|center_vertical"
+                android:layout_marginEnd="60dp"
+                android:visibility="gone"
+                app:cornerRadius="27dp"
+                app:glassMaterial="clear"
+                app:refractionHeight="14dp"
+                app:bevelWidth="26dp"
+                app:refractionFalloff="2.0"
+                app:dispersionStrength="0.14"
+                app:sensorHighlight="true"
+                app:adaptiveTint="false"
+                app:glassTint="#1A000000">
+
+                <LinearLayout
+                    android:id="@+id/mini_media_controls"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="8dp"
+                    android:clipChildren="false">
+
+                    <ImageButton
+                        android:id="@+id/mini_skip_prev_button"
+                        android:layout_width="38dp"
+                        android:layout_height="38dp"
+                        android:padding="8dp"
+                        android:scaleType="centerInside"
+                        android:src="@drawable/skip_previous"
+                        android:tint="#FFFFFFFF"
+                        android:background="@android:color/transparent"
+                        android:contentDescription="Previous track" />
+
+                    <ImageButton
+                        android:id="@+id/mini_play_pause_button"
+                        android:layout_width="38dp"
+                        android:layout_height="38dp"
+                        android:padding="7dp"
+                        android:scaleType="centerInside"
+                        android:src="@drawable/play_arrow"
+                        android:tint="#FFFFFFFF"
+                        android:background="@android:color/transparent"
+                        android:contentDescription="Play or pause" />
+
+                    <ImageButton
+                        android:id="@+id/mini_skip_next_button"
+                        android:layout_width="38dp"
+                        android:layout_height="38dp"
+                        android:padding="8dp"
+                        android:scaleType="centerInside"
+                        android:src="@drawable/skip_next"
+                        android:tint="#FFFFFFFF"
+                        android:background="@android:color/transparent"
+                        android:contentDescription="Next track" />
+
+                </LinearLayout>
+
+            </com.example.liquidglass.LiquidGlassView>
+
             <!-- Right: Liquid Glass Cinema / Fullscreen Toggle (visible when an app is open) -->
             <com.example.liquidglass.LiquidGlassView
                 android:id="@+id/fullscreen_toggle_glass"
