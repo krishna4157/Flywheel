@@ -370,10 +370,6 @@ public class VirtualActivity implements SurfaceHolder.Callback {
                     if (virtualDisplay == null) return;
                     Log.d(TAG, "resizing display to " + safeW + "x" + safeH);
                     virtualDisplay.resize(safeW, safeH, density);
-                    Surface s = surfaceView.getHolder().getSurface();
-                    if (s != null && s.isValid()) {
-                        virtualDisplay.setSurface(s);
-                    }
                 };
                 surfaceView.post(pendingResizeRunnable);
             }
