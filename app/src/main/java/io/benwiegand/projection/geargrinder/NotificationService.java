@@ -242,7 +242,15 @@ public class NotificationService extends NotificationListenerService implements 
         } else if (turnNumber > 0 || WORD_ROUNDABOUT.matcher(parseTarget).find()
                 || WORD_ROUNDABOUT.matcher(fullLower).find()) {
             maneuverType = 32; // ROUNDABOUT_ENTER_AND_EXIT_CW (India LHT)
-            turnSide = 3;
+            if (turnNumber == 1) {
+                turnSide = 1; // 1st exit = left
+            } else if (turnNumber == 2) {
+                turnSide = 3; // 2nd exit = straight
+            } else if (turnNumber >= 3) {
+                turnSide = 2; // 3rd/4th+ exit = right / U-turn
+            } else {
+                turnSide = 3;
+            }
         } else if (WORD_KEEP_LEFT.matcher(parseTarget).find()) {
             maneuverType = 3; // KEEP_LEFT
             turnSide = 1;
