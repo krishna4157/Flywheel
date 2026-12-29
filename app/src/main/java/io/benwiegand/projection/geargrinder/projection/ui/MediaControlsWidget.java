@@ -139,6 +139,23 @@ public class MediaControlsWidget {
         SessionWrapper session = getActiveSession();
         if (session != null) session.skipPrev();
     }
+
+    public void playPauseFromBar() {
+        SessionWrapper session = getActiveSession();
+        if (session != null) session.playPause();
+    }
+
+    public interface PlaybackStateListener {
+        void onPlayingChanged(boolean isPlaying);
+    }
+    private PlaybackStateListener playbackStateListener = null;
+
+    public void setPlaybackStateListener(PlaybackStateListener listener) {
+        this.playbackStateListener = listener;
+        if (listener != null) {
+            listener.onPlayingChanged(lastSessionPlaying);
+        }
+    }
     private final MediaSessionManager.OnActiveSessionsChangedListener activeSessionsChangedListener = this::onActiveMediaSessionsChanged;
     private boolean destroyed = false;
 
@@ -192,6 +209,7 @@ public class MediaControlsWidget {
 
         playPauseButton.setImageResource(session.isPlaying() ? R.drawable.pause : R.drawable.play_arrow);
         lastSessionPlaying = session.isPlaying() || session.isLoading();
+        if (playbackStateListener != null) playbackStateListener.onPlayingChanged(session.isPlaying());
         syncFloorLightWithMedia();
         bufferingIndicator.setVisibility(session.isLoading() ? View.VISIBLE : View.GONE);
         errorIndicator.setVisibility(session.isError() ? View.VISIBLE : View.GONE);
