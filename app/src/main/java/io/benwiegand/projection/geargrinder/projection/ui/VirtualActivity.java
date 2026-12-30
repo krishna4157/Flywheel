@@ -45,7 +45,6 @@ public class VirtualActivity implements SurfaceHolder.Callback {
             | PrivdVirtualDisplayProxy.FLAG_CAN_SHOW_WITH_INSECURE_KEYGUARD
             | PrivdVirtualDisplayProxy.FLAG_SUPPORTS_TOUCH
             | PrivdVirtualDisplayProxy.FLAG_TRUSTED
-            | PrivdVirtualDisplayProxy.FLAG_OWN_DISPLAY_GROUP
             | PrivdVirtualDisplayProxy.FLAG_ALWAYS_UNLOCKED
             | PrivdVirtualDisplayProxy.FLAG_OWN_FOCUS;
 
